@@ -153,7 +153,7 @@ def run_repair(analysis, plan, settings, progress=None, cancelled=None):
                     y = y2
                     r.processed = True
                     kind = "k_strong" if before > limits["sib_red"] else "k_gentle"
-                    r.done.append(("d_deess", [("t", kind), ("f1", before), ("f1", after)]))
+                    r.done.append(("d_deess", [("t", kind), ("sib", before), ("sib", after)]))
                     if after > settings.deess_target + 0.5:
                         r.not_done.append(("n_deess_target", [("f1", after)]))
             elif RANK[t.status["sib"]] == 2:

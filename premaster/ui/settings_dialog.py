@@ -12,7 +12,7 @@ FIELDS = [
     ("Crest (dB)", "crest_red", "crest_yellow", "per sota"),
     ("Correlació L/R < 150 Hz", "corr_red", "corr_yellow", "per sota"),
     ("Side/Mid < 150 Hz (dB)", "sm_red", "sm_yellow", "per sobre"),
-    ("Sibilància 5-9 kHz (dB)", "sib_red", "sib_yellow", "per sobre"),
+    ("Sibilància: «s» més forta (dB)", "sib_red", "sib_yellow", "per sobre"),
 ]
 TARGETS = [
     ("Zona interior de la cara (fracció)", "inner_zone"),

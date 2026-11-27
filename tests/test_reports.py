@@ -108,6 +108,39 @@ class ReportTests(unittest.TestCase):
                 with open(path, "rb") as f:
                     self.assertTrue(f.read(8).startswith(b"%PDF-1.4"))
 
+    def test_wording_bass_and_diagnosis(self):
+        from premaster import analysis as an
+        res = self.res
+        L = res.limits
+        good = res.good
+        # Diagnòstic global: un sol tema calent no converteix el disc en «màster per a digital».
+        saved = [t.m["lufs"] for t in good]
+        try:
+            for t in good:
+                t.m["lufs"] = -14.0
+            good[0].m["lufs"] = -11.0
+            en = an.global_diagnosis(res, "en")
+            self.assertNotIn("made for digital", en)
+            self.assertIn("except %s" % good[0].pos, en)
+            for t in good:
+                t.m["lufs"] = -7.0
+            self.assertIn("made for digital", an.global_diagnosis(res, "en"))
+        finally:
+            for t, v in zip(good, saved):
+                t.m["lufs"] = v
+        # Greus: «fora de fase» només amb correlació negativa.
+        t = [x for x in good if an.bass_status(x) == 2][0]
+        saved = t.m["corr150"]
+        try:
+            t.m["corr150"] = 0.55
+            adv = " ".join(an.track_advice(t, L, "en"))
+            self.assertIn("Wide low end", adv)
+            self.assertNotIn("phase", adv)
+            t.m["corr150"] = -0.4
+            self.assertIn("Out-of-phase", " ".join(an.track_advice(t, L, "en")))
+        finally:
+            t.m["corr150"] = saved
+
     def test_add_files_appends(self):
         files = sorted(t.path for t in self.res.tracks)
         p = Project()

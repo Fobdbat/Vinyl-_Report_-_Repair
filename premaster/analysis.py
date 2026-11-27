@@ -95,6 +95,12 @@ def bass_status(t):
     return max(RANK[t.status.get("corr", "ok")], RANK[t.status.get("sm", "ok")])
 
 
+def out_of_phase(t):
+    """Fora de fase només amb correlació negativa; si no, són greus oberts (amples)."""
+    c = t.m.get("corr150") if t.ok else None
+    return c is not None and c < 0.0
+
+
 def suggested_actions(t, limits):
     """Proposta de reparació per defecte (editable a la interfície)."""
     if not t.ok:
@@ -216,14 +222,16 @@ def track_advice(t, limits, lang="es"):
         out.append(("clip", T("a_clip") % m["clipped_samples"]))
     elif st["fs"] == "yellow":
         out.append(("fs", T("a_fs") % m["fs_samples"]))
+    when = fdur(m["sib_time"]) if m.get("sib_time") is not None else "—"
     if st["sib"] == "red":
         key = "a_sib_extreme" if m["sibilance_db"] > limits["sib_red"] else "a_sib_high"
-        out.append(("sib", T(key) % F1(m["sibilance_db"])))
+        out.append(("sib", T(key) % (when, F1(m["sibilance_db"]))))
     elif st["sib"] == "yellow":
-        out.append(("sib", T("a_sib_mod") % F1(m["sibilance_db"])))
+        out.append(("sib", T("a_sib_mod") % (when, F1(m["sibilance_db"]))))
     b = bass_status(t)
     if b == 2:
-        out.append(("bass", T("a_bass_red") % (f2s(m["corr150"], lang), F1(m["sm150"]), int(limits["bass_fc"]))))
+        key = "a_bass_phase" if out_of_phase(t) else "a_bass_red"
+        out.append(("bass", T(key) % (f2s(m["corr150"], lang), F1(m["sm150"]), int(limits["bass_fc"]))))
     elif b == 1:
         out.append(("bass", T("a_bass_yel") % (f2s(m["corr150"], lang), F1(m["sm150"]))))
     elif m["corr150"] is None:
@@ -267,11 +275,14 @@ def executive_summary(res, lang="es"):
         bullets.append((T("s_clip_head") % J(t.pos for t in cl), T("s_clip_txt1") if len(cl) == 1 else T("s_clip_txtn")))
     bass = [t for t in good if bass_status(t) == 2]
     if bass:
+        phase = [t for t in bass if out_of_phase(t)]
         txt = T("s_bass_txt") % (J(f2s(t.m["corr150"], lang) for t in bass), J(F1(t.m["sm150"]) for t in bass))
+        txt += T("s_bass_need") if phase else T("s_bass_adv")
         crit = [t for t in bass if t.is_last]
         if crit:
             txt += T("s_bass_crit") % J(t.pos for t in crit)
-        bullets.append((T("s_bass_head") % J(t.pos for t in bass), txt))
+        head = "s_bass_head_phase" if len(phase) == len(bass) else ("s_bass_head_mixed" if phase else "s_bass_head")
+        bullets.append((T(head) % J(t.pos for t in bass), txt))
     sib_r = [t for t in good if t.status["sib"] == "red"]
     sib_y = [t for t in good if t.status["sib"] == "yellow"]
     if sib_r or sib_y:
@@ -316,9 +327,23 @@ def global_diagnosis(res, lang="es"):
     L = res.limits
     s = T("g_loud") % (F1(min(t.m["lufs"] for t in good)), F1(max(t.m["lufs"] for t in good)),
                        F1(min(t.m["crest_db"] for t in good)), F1(max(t.m["crest_db"] for t in good)))
-    s += T("g_hot") if max(t.m["lufs"] for t in good) > L["lufs_yellow"] else T("g_okl")
+    # El to del diagnòstic depèn de quants temes són calents, no d'un de sol.
+    hot_red = [t for t in good if t.m["lufs"] > L["lufs_red"]]
+    hot = [t for t in good if t.m["lufs"] > L["lufs_yellow"]]
+    if len(hot_red) * 2 >= len(good):
+        s += T("g_hot")
+    elif len(hot) * 2 >= len(good):
+        s += T("g_warm") % F1(L["lufs_yellow"])
+    elif hot:
+        s += T("g_okl_some") % (join(lang, [t.pos for t in hot]), F1(L["lufs_yellow"]),
+                                F1(max(t.m["lufs"] for t in hot)))
+    else:
+        s += T("g_okl")
     ok_bass = [t for t in good if bass_status(t) == 0]
-    s += T("g_bass_ok") if len(ok_bass) >= len(good) * 2 / 3.0 else T("g_bass_bad")
+    if len(ok_bass) >= len(good) * 2 / 3.0:
+        s += T("g_bass_ok")
+    else:
+        s += T("g_bass_bad") if any(out_of_phase(t) for t in good) else T("g_bass_wide")
     if all(t.m["tp_db"] > L["tp_red"] for t in good):
         s += T("g_tp_all")
     return s.strip()

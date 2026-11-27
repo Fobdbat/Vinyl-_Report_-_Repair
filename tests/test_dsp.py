@@ -102,25 +102,73 @@ class DspTests(unittest.TestCase):
         m = dsp.measure(x, FS, 16, False)
         self.assertEqual(m["channels"], 1)
 
+    @staticmethod
+    def _voice_with_s(n, rng, s_amp=0.9, starts=None):
+        """Cos de veu/música (< 2 kHz) amb «s» de soroll de 6-8 kHz de 120 ms."""
+        base = signal.sosfilt(signal.butter(4, 1500, "low", fs=FS, output="sos"), rng.randn(n)) * 0.3
+        hiss = signal.sosfilt(signal.butter(4, [6000, 8000], "band", fs=FS, output="sos"), rng.randn(n))
+        env = np.zeros(n)
+        for st in (starts if starts is not None else [k * FS + FS // 2 for k in range(n // FS - 1)]):
+            env[st: st + int(0.12 * FS)] = 1.0
+        return base, s_amp * hiss * env
+
     def test_deesser(self):
         rng = np.random.RandomState(1)
         n = 10 * FS
-        base = signal.sosfilt(signal.butter(2, 2000, "low", fs=FS, output="sos"), rng.randn(n)) * 0.3
-        hiss = signal.sosfilt(signal.butter(4, [6000, 8000], "band", fs=FS, output="sos"), rng.randn(n))
-        env = np.zeros(n)
-        for k in range(9):
-            env[k * FS + FS // 2: k * FS + FS // 2 + int(0.12 * FS)] = 1.0
-        x = stereo(base + 0.22 * hiss * env)
+        base, ess = self._voice_with_s(n, rng)
+        x = stereo(base + ess)
+        ev = dsp.sibilance_events(x, FS)
+        self.assertEqual(len(ev), 9)
         before = dsp.sibilance_db(x, FS)
-        self.assertGreater(before, -4)            # sibilància marcada (com A01: -1,9 dB)
+        self.assertGreater(before, -4)
         target = before - 7.5
         y, after, red = dsp.deess(x, FS, target_db=target)
         self.assertLessEqual(after, target + 0.3)
         self.assertGreater(red, 3)
         # Per sota de 3 kHz no canvia res
-        lp = signal.butter(4, 3000, "low", fs=FS, output="sos")
+        lp = signal.butter(8, 2500, "low", fs=FS, output="sos")
         d = signal.sosfilt(lp, y[:, 0]) - signal.sosfilt(lp, x[:, 0])
         self.assertLess(dsp.pow_db(np.mean(d ** 2) / np.mean(signal.sosfilt(lp, x[:, 0]) ** 2)), -40)
+
+    def test_sibilance_ignores_pitched_sustained_and_bright(self):
+        rng = np.random.RandomState(2)
+        n = 8 * FS
+        tt = t(8)
+        base = signal.sosfilt(signal.butter(4, 1500, "low", fs=FS, output="sos"), rng.randn(n)) * 0.3
+        burst = np.zeros(n)
+        for k in range(7):
+            burst[k * FS + FS // 2: k * FS + FS // 2 + int(0.12 * FS)] = 1.0
+        tone = 0.9 * np.sin(2 * np.pi * 6000 * tt) * burst                       # nota aguda amb to
+        self.assertEqual(dsp.sibilance_events(stereo(base + tone), FS), [])
+        hiss = signal.sosfilt(signal.butter(4, [5500, 8500], "band", fs=FS, output="sos"), rng.randn(n))
+        wash = np.zeros(n)
+        wash[2 * FS: 4 * FS] = 1.0                                                  # 2 s de soroll sostingut (plat)
+        self.assertEqual(dsp.sibilance_events(stereo(base + 0.9 * hiss * wash), FS), [])
+        bright = signal.sosfilt(signal.butter(4, 9000, "high", fs=FS, output="sos"), rng.randn(n))
+        self.assertEqual(dsp.sibilance_events(stereo(base + 1.2 * bright * burst), FS), [])   # charleston
+
+    def test_sibilance_independent_of_dynamics(self):
+        rng = np.random.RandomState(3)
+        n = 12 * FS
+        base, ess = self._voice_with_s(n, rng, starts=[k * FS + FS // 2 for k in range(5)])
+        quiet = stereo(base + ess)
+        loud = base.copy()
+        loud[7 * FS:] *= 4.0                                                        # tram final 12 dB més fort
+        dyn = stereo(loud + ess)
+        self.assertAlmostEqual(dsp.sibilance_db(quiet, FS), dsp.sibilance_db(dyn, FS), delta=1.0)
+
+    def test_deesser_leaves_other_sounds_alone(self):
+        rng = np.random.RandomState(4)
+        n = 10 * FS
+        base, ess = self._voice_with_s(n, rng, starts=[k * FS + FS // 2 for k in range(4)])
+        trumpet = np.zeros(n)
+        seg = slice(6 * FS, 8 * FS)
+        tt = np.arange(2 * FS) / float(FS)
+        trumpet[seg] = sum(0.25 / h * np.sin(2 * np.pi * 932.0 * h * tt) for h in range(1, 9))
+        x = stereo(base + ess + trumpet)
+        y, after, red = dsp.deess(x, FS, target_db=dsp.sibilance_db(x, FS) - 6.0)
+        self.assertGreater(red, 3)
+        self.assertLess(float(np.abs(y[seg] - x[seg]).max()), 1e-6)               # la trompeta no es toca
 
     def test_deesser_noop_when_ok(self):
         x = stereo(0.3 * np.sin(2 * np.pi * 300 * t(3)))

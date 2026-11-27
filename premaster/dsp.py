@@ -10,7 +10,7 @@ import math
 import numpy as np
 from scipy import signal
 from scipy.interpolate import CubicSpline
-from scipy.ndimage import minimum_filter1d
+from scipy.ndimage import minimum_filter1d, uniform_filter1d
 
 EPS = 1e-20
 FLOOR_DB = -240.0
@@ -168,22 +168,111 @@ def sibilance_band(fs):
     return lo, hi
 
 
-def sibilance_db(x, fs, win_s=0.05):
-    """Pic d'energia 5–9 kHz en finestres de 50 ms respecte de l'RMS global de la mescla (dB)."""
-    mid = x.mean(axis=1)
+# Detector de sibilància per esdeveniments (v1.2).
+# Una «s» és un esclat curt de soroll (sense to) on la banda de 5-9 kHz supera el cos
+# del so (0,5-4 kHz) en aquell mateix instant. Es descarten els sons amb to (trompeta,
+# notes agudes), els sostinguts (> 400 ms: plats, cues) i els que tenen més energia per
+# sobre de 10 kHz que a 5-9 kHz (charleston, plats brillants). El valor de cada «s» és
+# la seva energia de 5-9 kHz respecte de la mescla dels ±1 s que l'envolten, de manera
+# que no depèn del volum ni de la dinàmica del tema.
+SIB_BODY = (500.0, 4000.0)
+SIB_MIN_OVER_BODY_DB = 0.0     # 5-9 kHz per sobre del cos en el mateix instant
+SIB_MIN_FLATNESS = 0.6         # 0 = to pur, 1 = soroll blanc (les «s» reals: 0,7-0,9)
+SIB_MAX_DUR_S = 0.4
+SIB_GATE_DB = -20.0            # ignora els trams més de 20 dB per sota de les parts fortes
+SIB_LOCAL_S = 2.0              # finestra de la mescla de referència (±1 s)
+
+
+def _win_power(y, win, hop):
+    cs = np.concatenate([[0.0], np.cumsum(y * y)])
+    st = np.arange(0, y.size - win + 1, hop)
+    return st, np.maximum((cs[st + win] - cs[st]) / win, EPS)
+
+
+def _band_flatness(seg, fs, lo, hi):
+    """Planor espectral (0 = to pur, 1 = soroll) mesurada en sub-bandes d'1 kHz i ponderada per energia,
+    perquè una «s» amb inclinació espectral dins de 5-9 kHz no sembli un so amb to."""
+    n = min(int(2 ** round(math.log(0.023 * fs, 2))), len(seg))
+    if n < 64:
+        return 0.0
+    f, P = signal.welch(seg, fs, nperseg=n)
+    edges = np.arange(lo, hi + 1.0, 1000.0)
+    if edges.size < 2:
+        edges = np.array([lo, hi])
+    num = den = 0.0
+    for a, b in zip(edges[:-1], edges[1:]):
+        sel = (f >= a) & (f < b)
+        if np.count_nonzero(sel) < 4:
+            continue
+        q = P[sel] + 1e-30
+        e = float(np.sum(q))
+        num += e * float(np.exp(np.mean(np.log(q))) / np.mean(q))
+        den += e
+    return num / den if den > 0 else 0.0
+
+
+def sibilance_events(x, fs, win_s=0.05):
+    """Llista de «s» detectades: dicts {t (s), start, end (mostres), db}. Ordenades per temps."""
+    mid = x.mean(axis=1) if x.ndim == 2 else x
     lo, hi = sibilance_band(fs)
-    band = signal.sosfilt(signal.butter(4, [lo, hi], "band", fs=fs, output="sos"), mid)
     win = max(1, int(round(win_s * fs)))
     hop = max(1, win // 2)
-    if band.size < win:
-        return FLOOR_DB
-    cs = np.concatenate([[0.0], np.cumsum(band * band)])
-    starts = np.arange(0, band.size - win + 1, hop)
-    ms = (cs[starts + win] - cs[starts]) / win
-    overall = float(np.mean(mid * mid))
-    if overall <= EPS:
-        return FLOOR_DB
-    return pow_db(float(ms.max()) / overall)
+    if mid.size < 2 * win:
+        return []
+    bp = lambda a, b: signal.butter(4, [a, b], "band", fs=fs, output="sos")  # noqa: E731
+    st, p_s = _win_power(signal.sosfilt(bp(lo, hi), mid), win, hop)
+    _, p_body = _win_power(signal.sosfilt(bp(SIB_BODY[0], min(SIB_BODY[1], 0.45 * fs)), mid), win, hop)
+    _, p_all = _win_power(mid, win, hop)
+    hf_hi = min(16000.0, 0.45 * fs)
+    p_hf = None
+    if hf_hi > 10500.0:
+        _, p_hf = _win_power(signal.sosfilt(bp(10000.0, hf_hi), mid), win, hop)
+    k = max(1, int(round(SIB_LOCAL_S / (hop / float(fs)))))
+    p_loc = np.maximum(uniform_filter1d(p_all, size=k, mode="nearest"), EPS)
+    lvl = 10.0 * np.log10(p_loc)
+    ref = float(np.percentile(lvl, 95))
+    over_body = 10.0 * np.log10(p_s / p_body)
+    strength = 10.0 * np.log10(p_s / p_loc)
+    cand = (over_body > SIB_MIN_OVER_BODY_DB) & (lvl > ref + SIB_GATE_DB)
+    events = []
+    n = cand.size
+    i = 0
+    while i < n:
+        if not cand[i]:
+            i += 1
+            continue
+        j = i
+        while j + 1 < n and (cand[j + 1] or (j + 2 < n and cand[j + 2])):   # tolera un forat d'una finestra
+            j += 1
+        idx = np.arange(i, j + 1)
+        pk = int(idx[np.argmax(strength[idx])])
+        dur = (st[j] - st[i] + win) / float(fs)
+        ok = dur <= SIB_MAX_DUR_S
+        if ok and p_hf is not None and p_hf[pk] >= p_s[pk]:
+            ok = False
+        if ok:
+            c = int(st[pk] + win // 2)
+            h = int(0.05 * fs)
+            # el to es busca des d'1 kHz per sota de la banda: hi cauen les notes de ~4,5-5 kHz
+            ok = _band_flatness(mid[max(0, c - h):c + h], fs, max(2000.0, lo - 1000.0), hi) >= SIB_MIN_FLATNESS
+        if ok:
+            events.append({"t": (st[pk] + win / 2.0) / fs, "start": int(st[i]), "end": int(st[j] + win),
+                           "db": float(strength[pk])})
+        i = j + 1
+    return events
+
+
+def sibilance_summary(events):
+    """(dB de la «s» més forta, temps en s, nombre de «s»). Sense «s»: (FLOOR_DB, None, 0)."""
+    if not events:
+        return FLOOR_DB, None, 0
+    top = max(events, key=lambda e: e["db"])
+    return top["db"], top["t"], len(events)
+
+
+def sibilance_db(x, fs, win_s=0.05):
+    """Nivell de la «s» més forta respecte de la mescla que l'envolta (dB). Sense «s»: FLOOR_DB."""
+    return sibilance_summary(sibilance_events(x, fs, win_s))[0]
 
 
 # --------------------------------------------------------------------------
@@ -195,6 +284,7 @@ def measure(x, fs, bits=24, is_float=False):
     tp = true_peak(x, fs)
     fs_count, clipped, _segs = clip_stats(x, bits, is_float)
     corr, sm = low_band_stereo(x, fs)
+    sib_db, sib_t, sib_n = sibilance_summary(sibilance_events(x, fs))
     return {
         "duration": x.shape[0] / float(fs),
         "lufs": integrated_lufs(x, fs),
@@ -206,7 +296,9 @@ def measure(x, fs, bits=24, is_float=False):
         "clipped_samples": clipped,
         "corr150": corr,
         "sm150": sm,
-        "sibilance_db": sibilance_db(x, fs),
+        "sibilance_db": sib_db,
+        "sib_time": sib_t,
+        "sib_count": sib_n,
         "channels": x.shape[1],
     }
 
@@ -229,33 +321,39 @@ def bass_mono(x, fs, fc=150.0):
     return y
 
 
-def deess(x, fs, target_db, max_reduction_db=12.0, iterations=5):
-    """De-esser de banda partida (5–9 kHz), de fase zero, amb objectiu en dB (mateixa mètrica que l'anàlisi).
+def deess(x, fs, target_db, max_reduction_db=12.0, iterations=6):
+    """De-esser de banda partida (5–9 kHz), de fase zero, que només actua sobre les «s» detectades.
 
+    A més d'uns 50 ms de qualsevol «s» detectada (trompeta, plats, la resta del tema) el guany és 1.
+    Objectiu en dB amb la mateixa mètrica que l'anàlisi.
     Retorna (senyal, sibilància final en dB, reducció màxima aplicada en dB).
     """
+    events = sibilance_events(x, fs)
+    current = sibilance_summary(events)[0]
+    if current <= target_db:
+        return x.copy(), current, 0.0
     lo, hi = sibilance_band(fs)
     sos = signal.butter(4, [lo, hi], "band", fs=fs, output="sos")
     band = signal.sosfiltfilt(sos, x, axis=0)
     rest = x - band
     det = band.mean(axis=1)
     mid = x.mean(axis=1)
-    overall = math.sqrt(float(np.mean(mid * mid)))
-    if overall <= EPS:
-        return x.copy(), sibilance_db(x, fs), 0.0
     w = max(1, int(round(0.005 * fs)))
     env = np.sqrt(np.maximum(np.convolve(det * det, np.ones(w) / w, mode="same"), EPS))
+    ref = np.sqrt(np.maximum(uniform_filter1d(mid * mid, size=max(1, int(SIB_LOCAL_S * fs)), mode="nearest"), EPS))
+    pad = int(0.02 * fs)
+    mask = np.zeros(mid.size, dtype=bool)
+    for e in events:
+        if e["db"] > target_db:
+            mask[max(0, e["start"] - pad):e["end"] + pad] = True
     smooth = signal.butter(2, 40.0, "low", fs=fs, output="sos")
     g_min = 10.0 ** (-max_reduction_db / 20.0)
     thr_db = target_db
     y = x
-    current = sibilance_db(x, fs)
-    if current <= target_db:
-        return x.copy(), current, 0.0
-    gain = np.ones_like(env)
+    gain = np.ones(mid.size)
     for _ in range(iterations):
-        thr = overall * 10.0 ** (thr_db / 20.0)
-        g = np.clip(thr / env, g_min, 1.0)
+        thr = ref * 10.0 ** (thr_db / 20.0)
+        g = np.where(mask, np.clip(thr / env, g_min, 1.0), 1.0)
         g = minimum_filter1d(g, size=max(3, int(0.004 * fs)))
         g = np.clip(signal.sosfiltfilt(smooth, g), g_min, 1.0)
         y = rest + band * g[:, None]

@@ -19,6 +19,13 @@ def f1(v, lang="es", unit=""):
     return _dec(lang, "%.1f" % v) + unit
 
 
+def fsib(v, lang="es", unit="", none="—"):
+    """Sibilància: '—' (o 'none') quan no s'ha detectat cap «s»."""
+    if v is None or v <= dsp.FLOOR_DB + 1:
+        return none
+    return f1(v, lang, unit)
+
+
 def f2(v, lang="es"):
     if v is None:
         return "—"
@@ -67,6 +74,8 @@ def fmt_item(lang, item):
                 out.append(f2(x, lang))
             elif kind == "f2s":
                 out.append(f2s(x, lang))
+            elif kind == "sib":
+                out.append(fsib(x, lang, " dB", tr(lang, "no_sib")))
             elif kind == "t":
                 out.append(tr(lang, x))
             else:
@@ -93,11 +102,16 @@ T = {
         "a_clip": "Viene con clipping real de origen (%d muestras en tramos planos): si es posible, pedir una versión "
                   "sin recortar; si no, se puede reconstruir (declip) como mitigación.",
         "a_fs": "Toca fondo de escala en %d muestras sueltas (sin tramos planos).",
-        "a_sib_extreme": "Sibilancia extrema (picos de 5-9 kHz a %s dB de la mezcla): es lo más urgente del tema.",
-        "a_sib_high": "Sibilancia elevada (picos de 5-9 kHz a %s dB de la mezcla): conviene de-esser.",
-        "a_sib_mod": "Sibilancia moderada (%s dB): de-esser suave.",
-        "a_bass_red": "Graves anchos/fuera de fase (corr. %s; Side/Mid %s dB): pasar a mono por debajo de ~%d Hz "
-                      "antes de cortar.",
+        "a_sib_extreme": "Sibilancia muy elevada: la «s» más fuerte (en %s) está a %s dB de la mezcla que la rodea. "
+                         "Comprobar escuchando; de-esser marcado si molesta.",
+        "a_sib_high": "Sibilancia elevada: la «s» más fuerte (en %s) está a %s dB de la mezcla que la rodea; conviene "
+                      "de-esser tras comprobarlo escuchando.",
+        "a_sib_mod": "Sibilancia moderada (la «s» más fuerte en %s, a %s dB): comprobar escuchando; de-esser suave si "
+                     "molesta.",
+        "a_bass_red": "Graves abiertos (corr. %s; Side/Mid %s dB): conviene pasar a mono por debajo de ~%d Hz antes "
+                      "de cortar.",
+        "a_bass_phase": "Graves fuera de fase (corr. %s; Side/Mid %s dB): pasar a mono por debajo de ~%d Hz antes de "
+                        "cortar.",
         "a_bass_yel": "Graves algo anchos (corr. %s; Side/Mid %s dB): vigilar; estrechar por debajo de ~120 Hz si "
                       "hace falta o comprobar en el corte de prueba.",
         "a_nobass": "Prácticamente sin graves por debajo de 150 Hz.",
@@ -116,13 +130,16 @@ T = {
         "s_clip_head": "Clipping real de origen en %s.",
         "s_clip_txt1": "Tramos planos de muestras: ese tema ya viene recortado del máster.",
         "s_clip_txtn": "Tramos planos de muestras: esos temas ya vienen recortados del máster.",
-        "s_bass_head": "Graves anchos / fuera de fase en %s.",
-        "s_bass_txt": "Correlación por debajo de 150 Hz de %s, con energía Side/Mid de %s dB. Requieren mono en "
-                      "graves antes de cortar.",
+        "s_bass_head": "Graves abiertos en %s.", "s_bass_head_phase": "Graves fuera de fase en %s.",
+        "s_bass_head_mixed": "Graves abiertos o fuera de fase en %s.",
+        "s_bass_txt": "Correlación por debajo de 150 Hz de %s, con energía Side/Mid de %s dB.",
+        "s_bass_need": " Requieren mono en graves antes de cortar.",
+        "s_bass_adv": " Conviene pasar los graves a mono antes de cortar.",
         "s_bass_crit": " El caso de %s es crítico por ser final de cara.",
         "s_sib_head": "Sibilancia elevada en %s.",
-        "s_sib_red": "Picos de agudos a %s dB de la mezcla", "s_sib_less": "; en menor grado en %s",
-        "s_sib_end": ". Se doma con de-esser.", "s_sib_yel": "Sibilancia moderada. Se doma con de-esser suave.",
+        "s_sib_red": "La «s» más fuerte, a %s dB de la mezcla que la rodea", "s_sib_less": "; en menor grado en %s",
+        "s_sib_end": ". Comprobar escuchando; se doma con de-esser.",
+        "s_sib_yel": "Sibilancia moderada: comprobar escuchando; de-esser suave si molesta.",
         "s_comp_head": "Máster maximizado.",
         "s_comp_txt": "Entre %s y %s LUFS integrados, crest de %s a %s dB. La dinámica perdida no se recupera en el "
                       "premáster.",
@@ -141,8 +158,12 @@ T = {
         "g_hot": "Es un máster pensado para reproducción digital, no para corte: al cortarlo tan caliente aparece "
                  "distorsión de trazado. ",
         "g_okl": "El nivel es adecuado para corte. ",
+        "g_warm": "Varios temas tienen un nivel alto para vinilo (por encima de %s LUFS): puede que haya que "
+                  "cortarlos más bajos. ",
+        "g_okl_some": "El nivel es adecuado para corte en general, salvo %s, por encima de %s LUFS (hasta %s). ",
         "g_bass_ok": "La mayoría de temas tienen los graves bien centrados. ",
         "g_bass_bad": "Varios temas tienen los graves abiertos o fuera de fase. ",
+        "g_bass_wide": "Varios temas tienen los graves abiertos. ",
         "g_tp_all": "El margen de pico afecta a todos los temas.",
         # lliurament
         "d_ideal_h": "Origen ideal.",
@@ -158,8 +179,10 @@ T = {
         "d_deliv": "Un WAV por tema, con cabecera, sin normalizar, indicando orden de caras y duraciones.",
         "methodology": "Mediciones: loudness ITU-R BS.1770-4 (LUFS integrado), pico real sobremuestreado x4 (dBTP), "
                        "muestras a fondo de escala y tramos planos (clipping), crest factor (pico/RMS), correlación "
-                       "de fase y energía Side/Mid por debajo de 150 Hz (Butterworth 4.º orden), energía de "
-                       "sibilancia 5-9 kHz (pico de ventana de 50 ms respecto al RMS de la mezcla).",
+                       "de fase y energía Side/Mid por debajo de 150 Hz (Butterworth 4.º orden), sibilancia (se "
+                       "detectan las «s»: ráfagas sin tono de menos de 400 ms con más energía a 5-9 kHz que en el "
+                       "cuerpo del sonido de 0,5-4 kHz en el mismo instante; se descartan trompeta, platos y otros "
+                       "sonidos con tono o sostenidos; valor de la «s» más fuerte respecto a la mezcla de ±1 s).",
         # informe d'anàlisi
         "ar_title": "Informe técnico de premasterizado para vinilo",
         "ar_sub": "Análisis de idoneidad de corte · %d temas · Fuente: %s",
@@ -170,7 +193,7 @@ T = {
         "col_track": "Tema", "col_clip": "Clipping (muestras)", "unreadable": "ilegible", "end_side": " (final cara %s)",
         "lg_red": "problema a corregir", "lg_yel": "a vigilar",
         "ar_refs": "Referencias vinilo: true peak <= %s dBTP (ideal -3/-6) · LUFS <= %s · crest >= %s dB · corr. "
-                   "<150 Hz >= %s · Side/Mid <150 Hz < %s dB · sibilancia < %s dB. Clipping: muestras en tramos "
+                   "<150 Hz >= %s · Side/Mid <150 Hz < %s dB · «s» más fuerte < %s dB. Clipping: muestras en tramos "
                    "planos (o a fondo de escala). En la zona interior de cada cara (final) los avisos de graves y "
                    "sibilancia suben de nivel.",
         "ch_lufs": "Loudness integrado (LUFS)", "ch_crest": "Rango dinámico (crest, dB)", "ch_target": "objetivo vinilo",
@@ -209,7 +232,7 @@ T = {
         "rr_test": "Escuchar los temas procesados (pestaña Escucha A/B) y, si es posible, pedir un corte de prueba "
                    "(test pressing).",
         "rr_proc": "Procesado: mono en graves con filtro paso-alto Butterworth de 4.º orden y fase cero solo en el "
-                   "canal Side (el Mid no se toca); de-esser de banda partida 5-9 kHz de fase cero con objetivo %s dB; "
+                   "canal Side (el Mid no se toca); de-esser de banda partida 5-9 kHz de fase cero, solo sobre las «s» detectadas, con objetivo %s dB; "
                    "declip por interpolación cúbica local (máx. +3 dB sobre el tramo plano); reducción de nivel "
                    "uniforme; dither TPDF a la resolución de salida. Mediciones: ITU-R BS.1770-4, pico real "
                    "sobremuestreado x4.",
@@ -217,7 +240,7 @@ T = {
         "act_none": "sin cambios",
         "d_declip": "declip (%d muestras reconstruidas)", "d_mono": "mono en graves < %d Hz",
         "d_mono_full": "mono en graves < %d Hz (corr. %s -> %s; S/M %s -> %s dB)",
-        "d_deess": "de-esser %s (sibilancia %s -> %s dB)", "k_strong": "marcado", "k_gentle": "suave",
+        "d_deess": "de-esser %s (sibilancia %s -> %s)", "no_sib": "sin «s» destacadas", "k_strong": "marcado", "k_gentle": "suave",
         "d_headroom": "headroom (%s dB)",
         "n_declip_long": "declip: %d tramos demasiado largos no se han reconstruido",
         "n_clip_off": "clipping de origen sin tratar (declip desactivado)",
@@ -239,7 +262,7 @@ T = {
         "m_lufs": "Loudness integrado (LUFS)", "m_rms": "RMS (dBFS)", "m_peak": "Pico de muestra (dBFS)",
         "m_tp": "Pico real (dBTP)", "m_fs": "Muestras a fondo de escala", "m_clip": "Clipping (muestras en tramos planos)",
         "m_crest": "Crest factor (dB)", "m_corr": "Correlación L/R <150 Hz", "m_sm": "Side/Mid <150 Hz (dB)",
-        "m_sib": "Sibilancia 5-9 kHz (dB)",
+        "m_sib": "Sibilancia, «s» más fuerte (dB)",
         "nt_lag": "Desfase temporal entre fuentes: %s muestras (%s ms)",
         "nt_gain": "Ganancia necesaria para igualar: %s (%s dB)%s", "nt_pol": ", polaridad invertida",
         "nt_res": "Residuo tras la anulación: %s dBFS (%s dB respecto a la señal)",
@@ -281,17 +304,19 @@ T = {
         "a_clip": "It comes with genuine source clipping (%d samples in flat runs): if possible, request an unclipped "
                   "version; otherwise it can be reconstructed (declip) as a mitigation.",
         "a_fs": "It hits full scale on %d isolated samples (no flat runs).",
-        "a_sib_extreme": "Extreme sibilance (5-9 kHz peaks at %s dB relative to the mix): the most urgent issue in "
-                         "this track.",
-        "a_sib_high": "High sibilance (5-9 kHz peaks at %s dB relative to the mix): de-essing recommended.",
-        "a_sib_mod": "Moderate sibilance (%s dB): gentle de-essing.",
-        "a_bass_red": "Wide/out-of-phase low end (corr. %s; Side/Mid %s dB): make it mono below ~%d Hz before cutting.",
+        "a_sib_extreme": "Very high sibilance: the loudest 's' (at %s) is at %s dB relative to the surrounding mix. "
+                         "Check by ear; strong de-essing if it bothers.",
+        "a_sib_high": "High sibilance: the loudest 's' (at %s) is at %s dB relative to the surrounding mix; "
+                      "de-essing recommended after checking by ear.",
+        "a_sib_mod": "Moderate sibilance (loudest 's' at %s, %s dB): check by ear; gentle de-essing if it bothers.",
+        "a_bass_red": "Wide low end (corr. %s; Side/Mid %s dB): mono below ~%d Hz is advisable before cutting.",
+        "a_bass_phase": "Out-of-phase low end (corr. %s; Side/Mid %s dB): make it mono below ~%d Hz before cutting.",
         "a_bass_yel": "Slightly wide low end (corr. %s; Side/Mid %s dB): keep an eye on it; narrow below ~120 Hz if "
                       "needed or check it on the test cut.",
         "a_nobass": "Practically no low end below 150 Hz.",
         "a_inner": "It is %s (inner diameter), the most delicate area of the record.",
         "a_crest_red": "Crushed dynamics (crest %s dB): cannot be recovered in the premaster.",
-        "a_comp": "Heavily compressed master (crest %s dB, %s LUFS).",
+        "a_comp": "Compressed master (crest %s dB, %s LUFS).",
         "a_overs": "Inter-sample peaks above 0 dBTP (%s dBTP): lower the level to %s dBTP.",
         "a_tp": "True peaks at %s dBTP: restore headroom (%s dBTP).",
         "a_float": "Floating-point WAV: it will be delivered as integer (24-bit).",
@@ -303,12 +328,16 @@ T = {
         "s_clip_head": "Genuine source clipping on %s.",
         "s_clip_txt1": "Flat runs of samples: that track is already clipped in the master.",
         "s_clip_txtn": "Flat runs of samples: those tracks are already clipped in the master.",
-        "s_bass_head": "Wide / out-of-phase low end on %s.",
-        "s_bass_txt": "Correlation below 150 Hz of %s, with Side/Mid energy of %s dB. They need mono bass before cutting.",
+        "s_bass_head": "Wide low end on %s.", "s_bass_head_phase": "Out-of-phase low end on %s.",
+        "s_bass_head_mixed": "Wide or out-of-phase low end on %s.",
+        "s_bass_txt": "Correlation below 150 Hz of %s, with Side/Mid energy of %s dB.",
+        "s_bass_need": " Mono bass is needed before cutting.",
+        "s_bass_adv": " Mono bass before cutting is advisable.",
         "s_bass_crit": " %s is critical because it is at the end of a side.",
         "s_sib_head": "High sibilance on %s.",
-        "s_sib_red": "High-frequency peaks at %s dB relative to the mix", "s_sib_less": "; to a lesser extent on %s",
-        "s_sib_end": ". De-essing tames it.", "s_sib_yel": "Moderate sibilance. Gentle de-essing tames it.",
+        "s_sib_red": "Loudest 's' at %s dB relative to the surrounding mix", "s_sib_less": "; to a lesser extent on %s",
+        "s_sib_end": ". Check by ear; de-essing tames it.",
+        "s_sib_yel": "Moderate sibilance: check by ear; gentle de-essing if it bothers.",
         "s_comp_head": "Maximised master.",
         "s_comp_txt": "Between %s and %s LUFS integrated, crest from %s to %s dB. Lost dynamics cannot be recovered "
                       "in the premaster.",
@@ -326,8 +355,11 @@ T = {
         "g_hot": "It is a master made for digital playback, not for cutting: cutting it this hot causes tracing "
                  "distortion. ",
         "g_okl": "The level is suitable for cutting. ",
+        "g_warm": "Several tracks are hot for vinyl (above %s LUFS): they may have to be cut at a lower level. ",
+        "g_okl_some": "The level suits cutting overall, except %s, above %s LUFS (up to %s). ",
         "g_bass_ok": "Most tracks have a well-centred low end. ",
         "g_bass_bad": "Several tracks have a wide or out-of-phase low end. ",
+        "g_bass_wide": "Several tracks have a wide low end. ",
         "g_tp_all": "Peak headroom affects every track.",
         "d_ideal_h": "Ideal source.",
         "d_ideal": "Request a vinyl premaster with the final loudness stage removed or much relaxed, at 24-bit and "
@@ -342,8 +374,10 @@ T = {
         "d_deliv": "One WAV per track, with header, not normalised, stating side order and durations.",
         "methodology": "Measurements: ITU-R BS.1770-4 loudness (integrated LUFS), 4x oversampled true peak (dBTP), "
                        "full-scale samples and flat runs (clipping), crest factor (peak/RMS), phase correlation and "
-                       "Side/Mid energy below 150 Hz (4th-order Butterworth), 5-9 kHz sibilance energy (50 ms window "
-                       "peak relative to the mix RMS).",
+                       "Side/Mid energy below 150 Hz (4th-order Butterworth), sibilance ('s' events: unpitched bursts "
+                       "under 400 ms with more 5-9 kHz energy than the 0.5-4 kHz body at the same instant; trumpet, "
+                       "cymbals and other pitched or sustained sounds are excluded; value of the loudest 's' relative "
+                       "to the mix within ±1 s).",
         "ar_title": "Vinyl Premastering Technical Report",
         "ar_sub": "Cutting suitability analysis · %d tracks · Source: %s",
         "ar_sub2": "Date: %s  ·  Source format: %s  ·  %s", "side_n": "Side %s: %d tracks",
@@ -353,7 +387,7 @@ T = {
         "col_track": "Track", "col_clip": "Clipping (samples)", "unreadable": "unreadable", "end_side": " (end of side %s)",
         "lg_red": "problem to fix", "lg_yel": "to watch",
         "ar_refs": "Vinyl references: true peak <= %s dBTP (ideal -3/-6) · LUFS <= %s · crest >= %s dB · corr. "
-                   "<150 Hz >= %s · Side/Mid <150 Hz < %s dB · sibilance < %s dB. Clipping: samples in flat runs (or "
+                   "<150 Hz >= %s · Side/Mid <150 Hz < %s dB · loudest 's' < %s dB. Clipping: samples in flat runs (or "
                    "at full scale). In the inner area of each side (end), low-end and sibilance warnings go up one "
                    "level.",
         "ch_lufs": "Integrated loudness (LUFS)", "ch_crest": "Dynamic range (crest, dB)", "ch_target": "vinyl target",
@@ -391,14 +425,14 @@ T = {
         "rr_test_h": "Before manufacturing.",
         "rr_test": "Listen to the processed tracks (A/B listening tab) and, if possible, request a test pressing.",
         "rr_proc": "Processing: mono bass with a zero-phase 4th-order Butterworth high-pass on the Side channel only "
-                   "(Mid untouched); zero-phase split-band 5-9 kHz de-esser with a %s dB target; declip by local "
+                   "(Mid untouched); zero-phase split-band 5-9 kHz de-esser acting only on the detected 's' events, with a %s dB target; declip by local "
                    "cubic interpolation (max. +3 dB above the flat run); uniform level reduction; TPDF dither at the "
                    "output resolution. Measurements: ITU-R BS.1770-4, 4x oversampled true peak.",
         "act_identical": "no changes (identical copy)", "act_format": "format conversion only",
         "act_none": "no changes",
         "d_declip": "declip (%d samples reconstructed)", "d_mono": "mono bass < %d Hz",
         "d_mono_full": "mono bass < %d Hz (corr. %s -> %s; S/M %s -> %s dB)",
-        "d_deess": "%s de-essing (sibilance %s -> %s dB)", "k_strong": "strong", "k_gentle": "gentle",
+        "d_deess": "%s de-essing (sibilance %s -> %s)", "no_sib": "no prominent 's'", "k_strong": "strong", "k_gentle": "gentle",
         "d_headroom": "headroom (%s dB)",
         "n_declip_long": "declip: %d runs too long were not reconstructed",
         "n_clip_off": "source clipping left untreated (declip disabled)",
@@ -419,7 +453,7 @@ T = {
         "m_lufs": "Integrated loudness (LUFS)", "m_rms": "RMS (dBFS)", "m_peak": "Sample peak (dBFS)",
         "m_tp": "True peak (dBTP)", "m_fs": "Full-scale samples", "m_clip": "Clipping (samples in flat runs)",
         "m_crest": "Crest factor (dB)", "m_corr": "L/R correlation <150 Hz", "m_sm": "Side/Mid <150 Hz (dB)",
-        "m_sib": "Sibilance 5-9 kHz (dB)",
+        "m_sib": "Sibilance, loudest 's' (dB)",
         "nt_lag": "Time offset between sources: %s samples (%s ms)",
         "nt_gain": "Gain needed to match: %s (%s dB)%s", "nt_pol": ", inverted polarity",
         "nt_res": "Residual after nulling: %s dBFS (%s dB relative to the signal)",

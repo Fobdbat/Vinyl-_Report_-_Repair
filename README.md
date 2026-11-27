@@ -1,4 +1,4 @@
-# Vinyl Report & Repair 1.1
+# Vinyl Report & Repair 1.2
 
 (Codi intern: `premaster`. Executable: `VinylReportRepair.exe`.)
 
@@ -23,13 +23,13 @@ Els llindars i objectius es poden canviar a *Eines › Llindars i objectius*. La
 - Clipping: mostres en trams plans (3 o més mostres idèntiques al màxim) i mostres a fons d'escala
 - Crest factor (pic de mostra − RMS)
 - Correlació L/R i energia Side/Mid per sota de 150 Hz
-- Sibilància: pic d'energia 5–9 kHz en finestres de 50 ms respecte de l'RMS de la mescla
+- Sibilància (des de la 1.2): es detecten les «s» una a una. Una «s» és un esclat curt (< 400 ms), sense to, on l'energia de 5–9 kHz supera el cos del so (0,5–4 kHz) en aquell mateix instant. Es descarten els sons amb to (trompeta, notes agudes, buscats des de 4 kHz), els sostinguts (plats, cues) i els que tenen més energia per sobre de 10 kHz que a 5–9 kHz (charleston). El valor és el de la «s» més forta respecte de la mescla dels ±1 s que l'envolten, de manera que no depèn del volum ni de la dinàmica del tema. L'informe diu en quin minut és, per anar-la a escoltar.
 
 ## Reparació
 
 - **Declip**: interpolació cúbica local, màxim +3 dB sobre el tram pla; trams de més de 48 mostres no es toquen.
 - **Mono en graves**: passaaltes Butterworth de 4t ordre i fase zero només al canal Side (el Mid no es toca).
-- **De-esser**: banda partida 5–9 kHz de fase zero, amb objectiu en dB (màx. 12 dB de reducció).
+- **De-esser**: banda partida 5–9 kHz de fase zero, amb objectiu en dB (màx. 12 dB de reducció). Des de la 1.2 només actua sobre les «s» detectades: a més d'uns 50 ms de qualsevol «s», el so queda intacte (la trompeta i els plats no s'apaguen).
 - **Headroom**: guany uniforme per a tot el disc fins al pic real objectiu (balanç entre temes intacte). Només baixa, mai no puja.
 - **Sortida**: enter amb dither TPDF. Els temes sense cap canvi es copien bit a bit.
 - Els **originals no es modifiquen mai**. La carpeta de sortida no pot ser la dels originals.
@@ -53,7 +53,13 @@ El resultat és una **carpeta** `VinylReportRepair` amb `VinylReportRepair.exe` 
 
 - Els WAV processats no conserven blocs de metadades addicionals (bext, iXML…). Les còpies idèntiques sí.
 - Les xifres de sibilància i graves segueixen la definició d'aquest programa; poden no coincidir exactament amb informes fets amb altres eines.
+- El detector de «s» s'ha ajustat amb pocs temes reals (jazz vocal dels anys 50). En mescles molt denses, una «s» que quedi per sota del cos del so pot passar desapercebuda; i un cop d'escombreta o de charleston curt i fosc encara es podria confondre amb una «s». Per això l'informe diu «comprovar escoltant». Els llindars (−7 / −3 dB) es poden canviar a *Eines › Llindars i objectius*.
 - La qualitat del de-esser i del declip s'ha de jutjar d'oïda: per això hi ha l'escolta A/B.
+
+## Canvis
+
+- **1.2** — Sibilància nova per esdeveniments (menys falsos positius amb trompeta, plats i temes dinàmics) i de-esser que només toca les «s». «Fora de fase» només amb correlació negativa; si no, «greus oberts». El diagnòstic global ja no diu «màster per a digital» per un sol tema per sobre de −12 LUFS.
+- **1.1** — Informes en castellà o anglès, nom «Vinyl Report & Repair», els WAV nous van al final de la cara.
 
 ## Proves
 

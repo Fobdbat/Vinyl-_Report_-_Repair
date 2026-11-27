@@ -2,7 +2,7 @@
 """Informe inicial d'idoneïtat de tall (castellà o anglès)."""
 from ..analysis import (executive_summary, global_diagnosis, delivery_notes, track_heading, track_advice,
                         methodology)
-from ..texts import tr, f1, f2, f2s, fdur
+from ..texts import tr, f1, f2, f2s, fdur, fsib
 from .canvas import Doc, PdfCanvas, RED, GREEN, NAVY, MUTED, MARGIN, CONTENT_W
 
 
@@ -70,7 +70,7 @@ def layout(res, c, lang="es"):
             _cell(F1(m["crest_db"]), st["crest"]),
             _cell(f2s(m["corr150"], lang) if m["corr150"] is not None else "—", st["corr"]),
             _cell(F1(m["sm150"]) if m["sm150"] is not None else "—", st["sm"]),
-            _cell(F1(m["sibilance_db"]), st["sib"]),
+            _cell(fsib(m["sibilance_db"], lang), st["sib"]),
         ])
     d.table(cols, rows, separators=seps)
     d.legend([("red", T("lg_red")), ("yellow", T("lg_yel"))])

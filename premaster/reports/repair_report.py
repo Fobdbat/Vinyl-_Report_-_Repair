@@ -3,7 +3,7 @@
 import os
 
 from ..repair import verdict_text, verdict_short, summary_sentence, actions_line, items_text
-from ..texts import tr, f1, f2, f2s
+from ..texts import tr, f1, f2, f2s, fsib
 from .canvas import Doc, PdfCanvas, NAVY, RED, GREEN, AMBER, MUTED, TEXT, WHITE, MARGIN, CONTENT_W
 
 V_COLOR = {"apto": GREEN, "reservas": AMBER, "no_apto": RED}
@@ -81,7 +81,7 @@ def layout(rr, c, lang="es"):
             ba(str(m0["clipped_samples"]), str(m1["clipped_samples"]), s1["fs"]),
             ba(corr0, corr1, s1["corr"]),
             ba(sm0, sm1, s1["sm"]),
-            ba(F1(m0["sibilance_db"]), F1(m1["sibilance_db"]), s1["sib"]),
+            ba(fsib(m0["sibilance_db"], lang), fsib(m1["sibilance_db"], lang), s1["sib"]),
             ba(F1(m0["crest_db"]), F1(m1["crest_db"]), s1["crest"]),
             {"text": verdict_short(r.verdict, lang), "status": V_STATUS[r.verdict], "bold": True},
         ])

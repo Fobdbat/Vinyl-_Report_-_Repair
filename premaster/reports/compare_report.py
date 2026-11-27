@@ -3,7 +3,7 @@
 import os
 
 from ..compare import conclusion
-from ..texts import tr, f1, f2, f2s, fdur
+from ..texts import tr, f1, f2, f2s, fdur, fsib
 from .canvas import Doc, PdfCanvas, NAVY, RED, GREEN, MARGIN, CONTENT_W
 
 
@@ -52,7 +52,7 @@ def layout(r, c, lang="es"):
         row("m_crest", F1(ma["crest_db"]), F1(mb["crest_db"]), True),
         row("m_corr", f2s(ma["corr150"], lang), f2s(mb["corr150"], lang)),
         row("m_sm", F1(ma["sm150"]), F1(mb["sm150"])),
-        row("m_sib", F1(ma["sibilance_db"]), F1(mb["sibilance_db"])),
+        row("m_sib", fsib(ma["sibilance_db"], lang), fsib(mb["sibilance_db"], lang)),
     ]
     d.table(cols, rows)
     lines = []
