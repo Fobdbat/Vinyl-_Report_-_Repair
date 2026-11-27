@@ -12,23 +12,27 @@ import tkinter.font as tkfont
 from tkinter import ttk
 
 from ..reports.canvas import PAGE_W, PAGE_H
+from ..texts import LANGS
 from . import theme as th
 
 CANVAS_BG = "#d9dee5"
 
 
 # ------------------------------------------------------------------ configuració
-def config_dir():
+def config_dir(name="VinylReportRepair"):
     base = os.environ.get("APPDATA")
     if base:
-        return os.path.join(base, "VinylPremaster")
-    return os.path.join(os.path.expanduser("~"), ".config", "vinylpremaster")
+        return os.path.join(base, name)
+    return os.path.join(os.path.expanduser("~"), ".config", name.lower())
 
 
 def load_config(defaults):
     cfg = copy.deepcopy(defaults)
+    path = os.path.join(config_dir(), "config.json")
+    if not os.path.isfile(path):   # configuració de la versió anterior (VinylPremaster)
+        path = os.path.join(config_dir("VinylPremaster"), "config.json")
     try:
-        with open(os.path.join(config_dir(), "config.json"), "r", encoding="utf-8") as f:
+        with open(path, "r", encoding="utf-8") as f:
             data = json.load(f)
         for k, v in data.items():
             if k not in cfg:
@@ -54,6 +58,19 @@ def save_config(cfg):
             json.dump(cfg, f, ensure_ascii=False, indent=2)
     except (IOError, OSError):
         pass
+
+
+# ------------------------------------------------------------------ idioma dels informes
+def lang_selector(parent, app, bg=None):
+    """Desplegable «Idioma de l'informe» (tots comparteixen la mateixa variable)."""
+    bg = bg or th.BG
+    f = tk.Frame(parent, bg=bg)
+    tk.Label(f, text="Idioma de l'informe", bg=bg, fg=th.TEXT).pack(side="left", padx=(0, 4))
+    cb = ttk.Combobox(f, textvariable=app.var_report_lang, values=[n for _, n in LANGS], width=11,
+                      state="readonly")
+    cb.pack(side="left")
+    cb.bind("<<ComboboxSelected>>", lambda e: app.on_report_lang())
+    return f
 
 
 # ------------------------------------------------------------------ treballs en segon pla

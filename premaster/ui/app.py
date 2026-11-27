@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
-"""Finestra principal de VinylPremaster."""
+"""Finestra principal de Vinyl Report & Repair."""
 import copy
 import datetime
+import functools
 import os
 import sys
 import traceback
@@ -11,19 +12,27 @@ from tkinter import ttk, filedialog, messagebox
 from .. import __version__
 from ..analysis import analyze, reclassify, DEFAULT_LIMITS
 from ..project import Project, import_vtracklist
-from ..repair import run_repair, RepairSettings, VERDICT_TEXT
+from ..repair import run_repair, RepairSettings
 from ..reports import analysis_report, repair_report, compare_report
+from ..texts import APP_NAME, LANGS
 from . import dnd
 from . import theme as th
-from .common import Worker, ReportView, load_config, save_config, config_dir
+from .common import Worker, ReportView, load_config, save_config, config_dir, lang_selector
 from .compare_tab import CompareTab
 from .repair_tab import RepairTab
 from .result_tab import ResultTab
 from .settings_dialog import SettingsDialog
 from .tracks_tab import TracksTab
 
-APP = "VinylPremaster"
-DEFAULTS = {"limits": dict(DEFAULT_LIMITS), "out_bits": "same", "last_dir": ""}
+APP = APP_NAME
+DEFAULTS = {"limits": dict(DEFAULT_LIMITS), "out_bits": "same", "last_dir": "", "report_lang": "es"}
+VERDICT_UI = {"apto": "apte per a fàbrica", "reservas": "apte amb reserves", "no_apto": "no apte"}
+PDF_NAMES = {
+    "es": {"analysis": "Informe premaster vinilo", "repair": "Informe reparacion premaster",
+           "compare": "Informe comparativa"},
+    "en": {"analysis": "Vinyl premaster report", "repair": "Premaster repair report",
+           "compare": "Comparison report"},
+}
 
 
 def resource_path(rel):
@@ -54,6 +63,7 @@ class AnalysisTab(tk.Frame):
         ttk.Button(top, text="Anar a Reparació →", command=lambda: app.notebook.select(2)).pack(side="left", padx=6)
         self.lbl = tk.Label(top, text="", bg=th.BG, fg=th.MUTED)
         self.lbl.pack(side="left", padx=10)
+        lang_selector(top, app).pack(side="right")
         self.view = ReportView(self, "Encara no s'ha analitzat res.\nCarrega els WAV a la pestanya 1 i clica «Analitzar».")
         self.view.pack(fill="both", expand=True, padx=10, pady=(4, 10))
         self.app = app
@@ -64,7 +74,7 @@ class AnalysisTab(tk.Frame):
             self.view.set(None, None)
             self.lbl.configure(text="")
         else:
-            self.view.set(analysis_report.layout, res)
+            self.view.set(functools.partial(analysis_report.layout, lang=self.app.report_lang()), res)
             self.lbl.configure(text="Analitzat el %s" % res.date.strftime("%d/%m/%Y %H:%M"))
 
 
@@ -92,6 +102,8 @@ class App(object):
         except Exception:
             pass
         root.title("%s %s — anàlisi i reparació de premàster per a vinil" % (APP, __version__))
+        code = self.cfg.get("report_lang", "es")
+        self.var_report_lang = tk.StringVar(value=dict(LANGS).get(code, "Castellano"))
         self.worker = Worker(root)
         self._menu()
         nb = ttk.Notebook(root)
@@ -140,6 +152,20 @@ class App(object):
         ch = (e.char or "").lower()
         if ch in (" ", "a", "b"):
             self.result_tab.key(ch)
+
+    def report_lang(self):
+        name = self.var_report_lang.get()
+        for code, label in LANGS:
+            if label == name:
+                return code
+        return "es"
+
+    def on_report_lang(self):
+        self.cfg["report_lang"] = self.report_lang()
+        self.analysis_tab.refresh()
+        self.repair_tab.refresh()
+        self.result_tab.refresh()
+        self.compare_tab.refresh()
 
     def project_changed(self):
         if self.analysis is not None or self.repair is not None:
@@ -247,7 +273,7 @@ class App(object):
             if res.cancelled:
                 rt.progress.hide("Reparació cancel·lada.")
                 return
-            rt.progress.hide("Fet: %s." % VERDICT_TEXT[res.overall()].lower())
+            rt.progress.hide("Fet: %s." % VERDICT_UI[res.overall()])
             self.repair = res
             self.result_tab.refresh()
             self.notebook.select(3)
@@ -269,8 +295,8 @@ class App(object):
             messagebox.showinfo(APP, "Encara no hi ha cap informe d'aquest tipus.", parent=self.root)
             return
         mod = {"analysis": analysis_report, "repair": repair_report, "compare": compare_report}[kind]
-        name = {"analysis": "Informe premaster vinilo", "repair": "Informe reparacion premaster",
-                "compare": "Informe comparativa"}[kind]
+        lang = self.report_lang()
+        name = PDF_NAMES[lang][kind]
         who = " - ".join(x for x in (self.project.artist, self.project.album) if x)
         initial = (who + " - " if who else "") + name + ".pdf"
         initialdir = None
@@ -284,7 +310,7 @@ class App(object):
         if not path:
             return
         try:
-            mod.write_pdf(data, path)
+            mod.write_pdf(data, path, lang)
         except Exception as exc:
             self.report_error("No s'ha pogut desar l'informe", exc, traceback.format_exc())
             return

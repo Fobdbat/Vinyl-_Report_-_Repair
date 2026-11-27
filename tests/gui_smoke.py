@@ -60,6 +60,16 @@ def step1():
 def step2():
     check(app.analysis is not None and len(app.analysis.tracks) == 7, "anàlisi feta (7 temes)")
     check(app.notebook.index("current") == 1, "passa a la pestanya Anàlisi")
+    check("Vinyl Report & Repair" in root.title(), "títol de la finestra: %s" % root.title())
+    app.var_report_lang.set("English")
+    app.on_report_lang()
+    check(app.report_lang() == "en" and app.cfg["report_lang"] == "en", "idioma dels informes: anglès")
+    root.after(700, lambda: (shot("pm_2_analysis_en.png"), step2b()))
+
+
+def step2b():
+    app.var_report_lang.set("Castellano")
+    app.on_report_lang()
     root.after(500, lambda: (shot("pm_2_analysis.png"), step3()))
 
 

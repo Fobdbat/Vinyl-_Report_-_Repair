@@ -8,7 +8,7 @@ import os
 import numpy as np
 
 from . import dsp
-from .analysis import f1
+from .texts import f1, tr
 from .audio_io import read_audio
 
 
@@ -36,31 +36,23 @@ def compare_files(path_a, path_b, label_a="Versión A", label_b="Versión B"):
     return r
 
 
-def conclusion(r):
+def conclusion(r, lang="es"):
+    T = lambda k: tr(lang, k)  # noqa: E731
     if r.identical_bytes:
-        return ("Los dos archivos son idénticos byte a byte: es el mismo máster.",
-                "No hay ninguna diferencia de audio ni de cabecera.")
+        return T("c_bytes"), T("c_bytes_d")
     if r.identical_pcm:
-        return ("Las muestras de audio son idénticas: es el mismo máster.",
-                "Solo cambian la cabecera o los metadatos del archivo.")
+        return T("c_pcm"), T("c_pcm_d")
     if r.null is None:
-        return ("No se pueden anular: frecuencia de muestreo o número de canales distintos.",
-                "Se comparan solo las mediciones.")
+        return T("c_na"), T("c_na_d")
     n = r.null
-    lag_txt = "desfase de %d muestras (%s ms)" % (n["lag"], f1(n["lag_ms"])) if n["lag"] else "sin desfase"
-    gain_txt = "diferencia de nivel de %s dB" % f1(n["gain_db"]) if abs(n["gain_db"]) > 0.01 else "mismo nivel"
-    pol = " y polaridad invertida" if n["gain"] < 0 else ""
+    lag_txt = (T("c_lag") % (n["lag"], f1(n["lag_ms"], lang))) if n["lag"] else T("c_nolag")
+    gain_txt = (T("c_gain") % f1(n["gain_db"], lang)) if abs(n["gain_db"]) > 0.01 else T("c_samelevel")
+    pol = T("c_pol") if n["gain"] < 0 else ""
     if n["residual_dbfs"] < -120:
-        return ("Es el mismo audio: %s, %s%s." % (lag_txt, gain_txt, pol),
-                "Tras alinear y ajustar el nivel, el residuo es %s dBFS (anulación total)." % f1(n["residual_dbfs"]))
+        return T("c_same") % (lag_txt, gain_txt, pol), T("c_same_d") % f1(n["residual_dbfs"], lang)
     if n["residual_rel_db"] < -75:
-        return ("Es el mismo audio: %s, %s%s; solo cambia la cuantización (bits/dither)." % (lag_txt, gain_txt, pol),
-                "El residuo queda %s dB por debajo de la señal (%s dBFS), al nivel del ruido de cuantización."
-                % (f1(-n["residual_rel_db"]), f1(n["residual_dbfs"])))
+        return (T("c_quant") % (lag_txt, gain_txt, pol),
+                T("c_quant_d") % (f1(-n["residual_rel_db"], lang), f1(n["residual_dbfs"], lang)))
     if n["residual_rel_db"] < -40:
-        return ("Versiones muy parecidas (%s, %s%s)." % (lag_txt, gain_txt, pol),
-                "El residuo queda %s dB por debajo de la señal: procesado ligero (dither, EQ suave o similar)."
-                % f1(-n["residual_rel_db"]))
-    return ("Son másters distintos (%s, %s%s)." % (lag_txt, gain_txt, pol),
-            "El residuo solo queda %s dB por debajo de la señal: hay procesado diferente (nivel, limitación, EQ)."
-            % f1(-n["residual_rel_db"]))
+        return T("c_similar") % (lag_txt, gain_txt, pol), T("c_similar_d") % f1(-n["residual_rel_db"], lang)
+    return T("c_diff") % (lag_txt, gain_txt, pol), T("c_diff_d") % f1(-n["residual_rel_db"], lang)

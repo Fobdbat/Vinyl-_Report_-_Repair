@@ -116,7 +116,7 @@ class RepairTab(tk.Frame):
             sug = suggested_actions(t, L)
             tk.Label(inner, text="%s  %s" % (t.pos, t.title), bg=bg, fg=th.NAVY, font=th.FONTS["bold"], anchor="w",
                      padx=8, pady=4).grid(row=i, column=0, sticky="nsew")
-            tk.Label(inner, text=track_heading(t, L), bg=bg, fg=WORST_COLOR[worst], anchor="w", padx=8,
+            tk.Label(inner, text=track_heading(t, L, self.app.report_lang()), bg=bg, fg=WORST_COLOR[worst], anchor="w", padx=8,
                      font=th.FONTS["normal"]).grid(row=i, column=1, sticky="nsew")
             vs = {}
             for c, key in enumerate(("declip", "bass_mono", "deess"), start=2):

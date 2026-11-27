@@ -1,17 +1,22 @@
 # -*- coding: utf-8 -*-
-"""Informe inicial: «Informe técnico de premasterizado para vinilo»."""
+"""Informe inicial d'idoneïtat de tall (castellà o anglès)."""
 from ..analysis import (executive_summary, global_diagnosis, delivery_notes, track_heading, track_advice,
-                        METHODOLOGY, f1, f2, f2s, fdur, bass_status, RANK)
-from .canvas import Doc, PdfCanvas, RED, GREEN, NAVY, TEXT, MUTED
-
-TITLE = "Informe técnico de premasterizado para vinilo"
+                        methodology)
+from ..texts import tr, f1, f2, f2s, fdur
+from .canvas import Doc, PdfCanvas, RED, GREEN, NAVY, MUTED, MARGIN, CONTENT_W
 
 
 def _cell(text, status="ok", bold=False):
     return {"text": text, "status": status if status != "ok" else None, "bold": bold}
 
 
-def layout(res, c):
+def title(lang="es"):
+    return tr(lang, "ar_title")
+
+
+def layout(res, c, lang="es"):
+    T = lambda k: tr(lang, k)  # noqa: E731
+    F1 = lambda v: f1(v, lang)  # noqa: E731
     good = res.good
     n = len(res.tracks)
     proj = res.project
@@ -20,27 +25,26 @@ def layout(res, c):
     sub = []
     if who:
         sub.append(who)
-    sub.append("Análisis de idoneidad de corte · %d temas · Fuente: %s" % (n, res.source_folder() or "—"))
-    fm = res.formats()
-    sub.append("Fecha: %s  ·  Formato de origen: %s  ·  %s" % (
-        res.date.strftime("%d/%m/%Y"), ", ".join(fm) if fm else "—",
-        " · ".join("Cara %s: %d temas" % (s, len(res.side_tracks(s))) for s in sides)))
-    d = Doc(c, "Informe premasterizado vinilo — análisis de idoneidad de corte" + (" — " + who if who else ""))
-    d.title(TITLE, sub)
+    sub.append(T("ar_sub") % (n, res.source_folder() or "—"))
+    fm = res.formats(lang)
+    sub.append(T("ar_sub2") % (res.date.strftime("%d/%m/%Y"), ", ".join(fm) if fm else "—",
+                               " · ".join(T("side_n") % (s, len(res.side_tracks(s))) for s in sides)))
+    d = Doc(c, T("ar_footer") + (" — " + who if who else ""), lang)
+    d.title(T("ar_title"), sub)
 
-    # 1. Resumen
-    d.h1("1. Resumen ejecutivo")
-    lead, bullets = executive_summary(res)
+    # 1. Resum
+    d.h1(T("ar_h1"))
+    lead, bullets = executive_summary(res, lang)
     d.para(lead, size=10, bold=True, color=NAVY, after=6)
     for head, txt in bullets:
         d.bullet(head, txt)
     d.gap(6)
 
     # 2. Taula
-    d.h1("2. Parámetros por canción")
+    d.h1(T("ar_h2"))
     L = res.limits
-    cols = [("#", 28, "left"), ("Tema", 128, "left"), ("Dur.", 32, "right"), ("LUFS", 36, "right"),
-            ("True peak (dBTP)", 44, "right"), ("Clipping (muestras)", 46, "right"), ("Crest (dB)", 36, "right"),
+    cols = [("#", 28, "left"), (T("col_track"), 128, "left"), ("Dur.", 32, "right"), ("LUFS", 36, "right"),
+            ("True peak (dBTP)", 44, "right"), (T("col_clip"), 46, "right"), ("Crest (dB)", 36, "right"),
             ("Corr. <150 Hz", 42, "right"), ("Side/Mid <150 Hz", 46, "right"), ("Sibil. (dB)", 40, "right")]
     rows = []
     seps = []
@@ -50,31 +54,28 @@ def layout(res, c):
             seps.append(len(rows))
         prev = t.side
         if not t.ok:
-            rows.append([_cell(t.pos, bold=True), t.title, "—", "—", "—", "—", "—", "—", "—", _cell("ilegible", "red")])
+            rows.append([_cell(t.pos, bold=True), t.title, "—", "—", "—", "—", "—", "—", "—",
+                         _cell(T("unreadable"), "red")])
             continue
         m, st = t.m, t.status
         clip_txt = str(m["clipped_samples"]) if m["clipped_samples"] else str(m["fs_samples"])
-        corr_txt = f2s(m["corr150"]) if m["corr150"] is not None else "—"
-        title = t.title + (" (final cara %s)" % t.side if t.is_last else "")
+        title_txt = t.title + (T("end_side") % t.side if t.is_last else "")
         rows.append([
             {"text": t.pos, "bold": True, "color": NAVY},
-            title,
+            title_txt,
             fdur(m["duration"]),
-            _cell(f1(m["lufs"]), st["lufs"]),
-            _cell(f2(m["tp_db"]), st["tp"]),
+            _cell(F1(m["lufs"]), st["lufs"]),
+            _cell(f2(m["tp_db"], lang), st["tp"]),
             _cell(clip_txt, st["fs"]),
-            _cell(f1(m["crest_db"]), st["crest"]),
-            _cell(corr_txt, st["corr"]),
-            _cell(f1(m["sm150"]) if m["sm150"] is not None else "—", st["sm"]),
-            _cell(f1(m["sibilance_db"]), st["sib"]),
+            _cell(F1(m["crest_db"]), st["crest"]),
+            _cell(f2s(m["corr150"], lang) if m["corr150"] is not None else "—", st["corr"]),
+            _cell(F1(m["sm150"]) if m["sm150"] is not None else "—", st["sm"]),
+            _cell(F1(m["sibilance_db"]), st["sib"]),
         ])
     d.table(cols, rows, separators=seps)
-    d.legend([("red", "problema a corregir"), ("yellow", "a vigilar")])
-    d.note("Referencias vinilo: true peak <= %s dBTP (ideal -3/-6) · LUFS <= %s · crest >= %s dB · corr. <150 Hz >= %s · "
-           "Side/Mid <150 Hz < %s dB · sibilancia < %s dB. Clipping: muestras en tramos planos (o a fondo de escala). "
-           "En la zona interior de cada cara (final) los avisos de graves y sibilancia suben de nivel."
-           % (f1(L["tp_red"]), f1(L["lufs_yellow"]), f1(L["crest_yellow"]), f2s(L["corr_yellow"]),
-              f1(L["sm_yellow"]), f1(L["sib_yellow"])))
+    d.legend([("red", T("lg_red")), ("yellow", T("lg_yel"))])
+    d.note(T("ar_refs") % (F1(L["tp_red"]), F1(L["lufs_yellow"]), F1(L["crest_yellow"]), f2s(L["corr_yellow"], lang),
+                           F1(L["sm_yellow"]), F1(L["sib_yellow"])))
     d.gap(10)
 
     # Gràfics
@@ -82,39 +83,38 @@ def layout(res, c):
         d.need(150)
         top = d.y
         labels = [t.pos for t in good]
-        y1 = d.bars("Loudness integrado (LUFS)", labels, [t.m["lufs"] for t in good], "LUFS",
-                    target=L["lufs_yellow"], target_label="objetivo vinilo")
+        y1 = d.bars(T("ch_lufs"), labels, [t.m["lufs"] for t in good], "LUFS",
+                    target=L["lufs_yellow"], target_label=T("ch_target"))
         d.y = top
-        from .canvas import MARGIN, CONTENT_W
-        y2 = d.bars("Rango dinámico (crest, dB)", labels, [t.m["crest_db"] for t in good], "dB",
-                    target=L["crest_yellow"], target_label="objetivo vinilo", x0=MARGIN + CONTENT_W / 2 + 10)
+        y2 = d.bars(T("ch_crest"), labels, [t.m["crest_db"] for t in good], "dB",
+                    target=L["crest_yellow"], target_label=T("ch_target"), x0=MARGIN + CONTENT_W / 2 + 10)
         d.y = min(y1, y2) - 4
 
     # 3. Diagnòstic global
-    d.h1("3. Diagnóstico global")
-    d.para(global_diagnosis(res))
+    d.h1(T("ar_h3"))
+    d.para(global_diagnosis(res, lang))
     d.gap(4)
 
     # 4. Per tema
-    d.h1("4. Qué ajustar en cada canción")
+    d.h1(T("ar_h4"))
     for t in res.tracks:
-        head = track_heading(t, L)
-        ok = head == "Sin cambios."
+        head = track_heading(t, L, lang)
+        ok = head == T("h_none")
         d.need(30)
         d.runs([("%s · %s" % (t.pos, t.title), True, NAVY), (u"—", False, MUTED),
                 (head, True, GREEN if ok else RED)], size=9.5)
-        d.para(" ".join(track_advice(t, L)), size=9, after=6)
+        d.para(" ".join(track_advice(t, L, lang)), size=9, after=6)
 
     # 5. Lliurament
-    d.h1("5. Cómo entregar los WAV para el corte")
-    for head, txt in delivery_notes(res):
+    d.h1(T("ar_h5"))
+    for head, txt in delivery_notes(res, lang):
         d.bullet(head, txt)
     d.gap(8)
-    d.note(METHODOLOGY + " Análisis sobre los WAV facilitados.")
+    d.note(methodology(lang) + T("ar_end"))
     return d.finish()
 
 
-def write_pdf(res, path):
+def write_pdf(res, path, lang="es"):
     c = PdfCanvas()
-    layout(res, c)
-    c.save(path, TITLE)
+    layout(res, c, lang)
+    c.save(path, title(lang))

@@ -25,19 +25,20 @@ class AudioInfo(object):
     def duration(self):
         return self.frames / float(self.fs) if self.fs else 0.0
 
-    def describe(self):
+    def describe(self, lang="es"):
+        from .texts import tr, fmt_khz
         if self.is_float:
-            kind = "coma flotante"
+            kind = tr(lang, "float_kind")
         elif self.is_pcm:
-            kind = "entero"
+            kind = tr(lang, "int_kind")
         else:
             kind = self.subtype
-        return "%s bit %s / %s kHz" % (self.bits or "?", kind, fmt_khz(self.fs))
+        return tr(lang, "fmt_desc") % (self.bits or "?", kind, fmt_khz(self.fs, lang))
 
 
-def fmt_khz(fs):
-    k = fs / 1000.0
-    return ("%d" % k) if abs(k - round(k)) < 1e-9 else ("%.1f" % k).replace(".", ",")
+def fmt_khz(fs, lang="es"):
+    from .texts import fmt_khz as _f
+    return _f(fs, lang)
 
 
 def read_info(path):

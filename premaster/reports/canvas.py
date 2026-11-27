@@ -8,6 +8,7 @@ import datetime
 import zlib
 
 from .pdf_metrics import HELVETICA, HELVETICA_BOLD
+from ..texts import APP_NAME, tr
 
 PAGE_W, PAGE_H = 595.28, 841.89
 MARGIN = 50.0
@@ -125,7 +126,7 @@ class PdfCanvas(object):
                               % (" ".join("%d 0 R" % k for k in kids), len(kids))).encode("ascii")
         now = datetime.datetime.now().strftime("D:%Y%m%d%H%M%S")
         title_hex = (u"﻿" + title).encode("utf-16-be").hex().upper().encode("ascii")
-        info = add(b"<< /Title <" + title_hex + b"> /Producer (VinylPremaster) /CreationDate (" +
+        info = add(b"<< /Title <" + title_hex + b"> /Producer (" + APP_NAME.encode("ascii") + b") /CreationDate (" +
                    now.encode("ascii") + b") >>")
         out = bytearray(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
         offsets = []
@@ -145,9 +146,10 @@ class PdfCanvas(object):
 class Doc(object):
     """Maquetació en flux (de dalt a baix) amb salts de pàgina, capçalera i peu."""
 
-    def __init__(self, c, footer_left):
+    def __init__(self, c, footer_left, lang="es"):
         self.c = c
         self.footer_left = footer_left
+        self.lang = lang
         self.page = 0
         self.y = 0.0
         self.new_page()
@@ -156,7 +158,7 @@ class Doc(object):
         c = self.c
         c.line(MARGIN, 38, PAGE_W - MARGIN, 38, GRID, 0.5)
         c.text(MARGIN, 26, fit(self.footer_left, 7.5, False, CONTENT_W - 60), 7.5, False, MUTED)
-        c.text(PAGE_W - MARGIN, 26, "Pág. %d" % self.page, 7.5, False, MUTED, "right")
+        c.text(PAGE_W - MARGIN, 26, tr(self.lang, "page") % self.page, 7.5, False, MUTED, "right")
 
     def new_page(self):
         if self.page:
@@ -164,6 +166,7 @@ class Doc(object):
         self.c.new_page()
         self.page += 1
         self.c.rect(0, PAGE_H - 14, PAGE_W, 14, NAVY)
+        self.c.text(PAGE_W - MARGIN, PAGE_H - 10, APP_NAME, 7, True, WHITE, "right")
         self.y = PAGE_H - MARGIN
 
     def need(self, h):
@@ -375,7 +378,9 @@ class Doc(object):
             bw = slot * 0.6
             y0, y1 = sorted((to_y(0), to_y(v)))
             c.rect(bx, y0, bw, max(0.5, y1 - y0), (colors[i] if colors else NAVY))
-            txt = (u"%.1f" % v).replace(".", ",")
+            txt = u"%.1f" % v
+            if self.lang == "es":
+                txt = txt.replace(".", ",")
             if v >= 0:
                 c.text(bx + bw / 2, y1 + 3, txt, 7.5, True, TEXT, "center")
             else:

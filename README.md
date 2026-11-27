@@ -1,16 +1,20 @@
-# VinylPremaster 1.0
+# Vinyl Report & Repair 1.1
+
+(Codi intern: `premaster`. Executable: `VinylReportRepair.exe`.)
 
 Anàlisi i reparació de premàster per a vinil. Windows 7, 8, 10 i 11 de **64 bits**.
 
 ## Flux de treball (5 pestanyes)
 
-1. **Temes** — Obrir un projecte de VinylTracklist (`.vtracklist`) o arrossegar els WAV a la cara A i B (s'ordenen alfabèticament; ▲ ▼ per canviar l'ordre). L'ordre importa: el final de cada cara (diàmetre interior) és més exigent. Botó **Analitzar**.
-2. **Anàlisi** — Informe inicial en castellà (*Informe técnico de premasterizado para vinilo*): resum executiu, taula per tema amb colors, gràfics de loudness i crest, diagnòstic global, què ajustar a cada tema i com lliurar els WAV. Exportable a PDF.
+1. **Temes** — Obrir un projecte de VinylTracklist (`.vtracklist`) o arrossegar els WAV a la cara A i B. Els nous van al final de la cara, ordenats alfabèticament entre ells; si la cara és buida, queda tota en ordre alfabètic. ▲ ▼ per canviar l'ordre. L'ordre importa: el final de cada cara (diàmetre interior) és més exigent. Botó **Analitzar**.
+2. **Anàlisi** — Informe inicial en castellà o anglès (*Informe técnico de premasterizado para vinilo* / *Vinyl Premastering Technical Report*): resum executiu, taula per tema amb colors, gràfics de loudness i crest, diagnòstic global, què ajustar a cada tema i com lliurar els WAV. Exportable a PDF.
 3. **Reparació** — Proposta marcada segons l'anàlisi (declip, mono en graves, de-esser), editable tema a tema. Ajustos: pic real objectiu (headroom, −3 dBTP), objectiu del de-esser (−9 dB), tall del mono en graves (150 Hz), bits de sortida (*igual que l'original* o 24), carpeta de sortida. Botó **Reparar**.
 4. **Resultat i escolta A/B** — Informe de reparació (abans/després, què s'ha fet, què no s'ha pogut fer, veredicte *Apto / Apto con reservas / No apto*) i reproductor A/B: original i reparat sincronitzats, canvi instantani al mateix punt, opció d'igualar nivell per sentir només el processament. Tecles: espai, A, B.
 5. **Comparar versions** — Dos WAV qualssevol (p. ex. màster de vinil i de CD): mesures de tots dos, test d'anul·lació (alineació automàtica, ajust de guany, residu), MD5 de les mostres i comparació byte a byte. Informe PDF.
 
-Els llindars i objectius es poden canviar a *Eines › Llindars i objectius*.
+**Idioma dels informes**: desplegable «Idioma de l'informe» a les pestanyes Anàlisi, Resultat i Comparar (castellà o anglès). Afecta la vista prèvia i el PDF exportat; la interfície continua en català.
+
+Els llindars i objectius es poden canviar a *Eines › Llindars i objectius*. La configuració es desa a `%APPDATA%\VinylReportRepair` (la primera vegada es llegeix la de la versió anterior, si n'hi ha).
 
 ## Mesures
 
@@ -36,14 +40,14 @@ Els llindars i objectius es poden canviar a *Eines › Llindars i objectius*.
 
 1. Crear un repositori nou (p. ex. `Fobdbat/VinylPremaster`) i pujar-hi el contingut d'aquesta carpeta.
 2. La web de GitHub no puja la carpeta `.github`: a *Actions*, clicar **set up a workflow yourself**, enganxar-hi el contingut de `.github/workflows/build-windows.yml` i fer *Commit changes*.
-3. Quan acabi (uns 10 minuts), a *Artifacts* descarregar `VinylPremaster-windows-x64`.
+3. Quan acabi (uns 10 minuts), a *Artifacts* descarregar `VinylReportRepair-windows-x64`.
 
 ### Opció B — en un PC amb Windows de 64 bits
 
 1. Instal·lar Python 3.8.10 de 64 bits («Windows installer (64-bit)»).
 2. Doble clic a `build_windows.bat`.
 
-El resultat és una **carpeta** `VinylPremaster` amb `VinylPremaster.exe` a dins (no un sol fitxer: així arrenca ràpid malgrat numpy i scipy). Per instal·lar-lo en un altre ordinador, es copia la carpeta sencera.
+El resultat és una **carpeta** `VinylReportRepair` amb `VinylReportRepair.exe` a dins (no un sol fitxer: així arrenca ràpid malgrat numpy i scipy). Per instal·lar-lo en un altre ordinador, es copia la carpeta sencera.
 
 ## Limitacions conegudes
 

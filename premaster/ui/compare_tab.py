@@ -6,9 +6,12 @@ from tkinter import ttk, filedialog, messagebox
 
 from ..compare import compare_files
 from ..reports import compare_report
+import functools
+
+from ..texts import APP_NAME
 from . import dnd
 from . import theme as th
-from .common import ReportView, ProgressBar
+from .common import ReportView, ProgressBar, lang_selector
 
 
 class CompareTab(tk.Frame):
@@ -43,9 +46,14 @@ class CompareTab(tk.Frame):
             side="left", padx=8)
         self.progress = ProgressBar(bar)
         self.progress.pack(side="left", padx=10)
+        lang_selector(bar, app, bg=th.PANEL).pack(side="left", padx=(20, 0))
         self.view = ReportView(self, "Tria dos WAV i clica «Comparar».\nEs mesuren tots dos i es fa un test "
                                      "d'anul·lació per saber si són el mateix màster.")
         self.view.pack(fill="both", expand=True, padx=10, pady=(4, 10))
+
+    def refresh(self):
+        if self.result is not None:
+            self.view.set(functools.partial(compare_report.layout, lang=self.app.report_lang()), self.result)
 
     def choose(self, var):
         p = filedialog.askopenfilename(parent=self, title="Triar WAV", initialdir=self.app.cfg.get("last_dir") or None,
@@ -58,7 +66,7 @@ class CompareTab(tk.Frame):
         pb, nb = self.vars["B"]
         a, b = pa.get().strip(), pb.get().strip()
         if not (os.path.isfile(a) and os.path.isfile(b)):
-            messagebox.showwarning("VinylPremaster", "Tria dos fitxers WAV que existeixin.", parent=self)
+            messagebox.showwarning(APP_NAME, "Tria dos fitxers WAV que existeixin.", parent=self)
             return
         if self.app.worker.busy:
             return
@@ -73,7 +81,7 @@ class CompareTab(tk.Frame):
             self.btn.state(["!disabled"])
             self.progress.hide("Fet.")
             self.result = res
-            self.view.set(compare_report.layout, res)
+            self.refresh()
 
         def err(exc, tb):
             self.btn.state(["!disabled"])

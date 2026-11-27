@@ -5,7 +5,7 @@ import datetime
 import os
 
 from . import dsp
-from .audio_io import read_audio, fmt_khz
+from .audio_io import read_audio
 
 DEFAULT_LIMITS = {
     "tp_red": -1.0, "tp_yellow": -3.0,         # pic real (dBTP): per sobre -> problema
@@ -25,38 +25,11 @@ METRICS = ("lufs", "tp", "fs", "crest", "corr", "sm", "sib")
 
 
 # ------------------------------------------------------------------ format
-def f1(v, unit=""):
-    if v is None:
-        return "—"
-    if v <= dsp.FLOOR_DB + 1:
-        return "-inf" + unit
-    return ("%.1f" % v).replace(".", ",") + unit
-
-
-def f2(v):
-    if v is None:
-        return "—"
-    return ("%.2f" % v).replace(".", ",")
-
-
-def f2s(v):
-    if v is None:
-        return "—"
-    return ("%+.2f" % v).replace(".", ",")
-
-
-def fdur(sec):
-    s = int(round(sec))
-    return "%d:%02d" % (s // 60, s % 60)
+from .texts import f1, f2, f2s, fdur, join, tr, fmt_khz as _khz  # noqa: E402,F401
 
 
 def join_es(items):
-    items = list(items)
-    if not items:
-        return ""
-    if len(items) == 1:
-        return items[0]
-    return ", ".join(items[:-1]) + " y " + items[-1]
+    return join("es", items)
 
 
 # ------------------------------------------------------------------ resultat
@@ -85,12 +58,12 @@ class TrackResult(object):
     def worst(self):
         return max([RANK[s] for s in self.status.values()] or [0])
 
-    def position_text(self):
+    def position_text(self, lang="es"):
         if self.is_last:
-            return "el final de cara %s" % self.side
+            return tr(lang, "pos_last") % self.side
         if self.is_penultimate:
-            return "el penúltimo de cara %s" % self.side
-        return "la zona interior de la cara %s" % self.side
+            return tr(lang, "pos_penult") % self.side
+        return tr(lang, "pos_inner") % self.side
 
 
 def classify(m, limits, inner):
@@ -152,10 +125,10 @@ class AnalysisResult(object):
         paths = [t.path for t in self.tracks]
         return os.path.basename(os.path.dirname(paths[0])) if paths else ""
 
-    def formats(self):
+    def formats(self, lang="es"):
         fm = []
         for t in self.good:
-            d = t.info.describe()
+            d = t.info.describe(lang)
             if d not in fm:
                 fm.append(d)
         return fm
@@ -205,81 +178,79 @@ def reclassify(res, limits):
 
 
 # ------------------------------------------------------------------ textos
-def track_heading(t, limits):
+def track_heading(t, limits, lang="es"):
+    T = lambda k: tr(lang, k)  # noqa: E731
     if not t.ok:
-        return "No se ha podido leer"
+        return T("h_unreadable")
     parts = []
     if t.status["fs"] == "red":
-        parts.append("pedir sin clipping")
+        parts.append(T("h_noclip"))
     b = bass_status(t)
     if b == 2:
-        parts.append("mono en graves")
+        parts.append(T("h_mono"))
     if t.status["sib"] == "red":
-        parts.append("de-esser marcado" if t.m["sibilance_db"] > limits["sib_red"] else "de-esser")
+        parts.append(T("h_deess_strong") if t.m["sibilance_db"] > limits["sib_red"] else T("h_deess"))
     elif t.status["sib"] == "yellow":
-        parts.append("de-esser suave")
+        parts.append(T("h_deess_soft"))
     if b == 1:
-        parts.append("vigilar graves")
-    headroom = t.m["tp_db"] > limits["tp_target"]
-    if headroom:
-        parts.append("headroom")
+        parts.append(T("h_watch_bass"))
+    if t.m["tp_db"] > limits["tp_target"]:
+        parts.append(T("h_headroom"))
     if not parts:
-        return "Sin cambios."
-    if parts == ["headroom"]:
-        return "Solo headroom."
+        return T("h_none")
+    if parts == [T("h_headroom")]:
+        return T("h_only_headroom")
     s = " + ".join(parts)
     return s[0].upper() + s[1:] + "."
 
 
-def track_advice(t, limits):
+def track_advice(t, limits, lang="es"):
+    T = lambda k: tr(lang, k)  # noqa: E731
+    F1 = lambda v: f1(v, lang)  # noqa: E731
     if not t.ok:
-        return ["El archivo no se ha podido leer (%s). Revisar que sea un WAV válido." % t.error]
+        return [T("a_unreadable") % t.error]
     m = t.m
-    out = []
     st = t.status
+    out = []   # (codi, text)
     if st["fs"] == "red":
-        out.append("Viene con clipping real de origen (%d muestras en tramos planos): si es posible, pedir "
-                   "una versión sin recortar; si no, se puede reconstruir (declip) como mitigación."
-                   % m["clipped_samples"])
+        out.append(("clip", T("a_clip") % m["clipped_samples"]))
     elif st["fs"] == "yellow":
-        out.append("Toca fondo de escala en %d muestras sueltas (sin tramos planos)." % m["fs_samples"])
+        out.append(("fs", T("a_fs") % m["fs_samples"]))
     if st["sib"] == "red":
-        out.append("Sibilancia %s (picos de 5-9 kHz a %s dB de la mezcla): %s"
-                   % ("extrema" if m["sibilance_db"] > limits["sib_red"] else "elevada", f1(m["sibilance_db"]),
-                      "es lo más urgente del tema." if m["sibilance_db"] > limits["sib_red"]
-                      else "conviene de-esser."))
+        key = "a_sib_extreme" if m["sibilance_db"] > limits["sib_red"] else "a_sib_high"
+        out.append(("sib", T(key) % F1(m["sibilance_db"])))
     elif st["sib"] == "yellow":
-        out.append("Sibilancia moderada (%s dB): de-esser suave." % f1(m["sibilance_db"]))
+        out.append(("sib", T("a_sib_mod") % F1(m["sibilance_db"])))
     b = bass_status(t)
     if b == 2:
-        out.append("Graves anchos/fuera de fase (corr. %s; Side/Mid %s dB): pasar a mono por debajo de ~%d Hz "
-                   "antes de cortar." % (f2s(m["corr150"]), f1(m["sm150"]), int(limits["bass_fc"])))
+        out.append(("bass", T("a_bass_red") % (f2s(m["corr150"], lang), F1(m["sm150"]), int(limits["bass_fc"]))))
     elif b == 1:
-        out.append("Graves algo anchos (corr. %s; Side/Mid %s dB): vigilar; estrechar por debajo de ~120 Hz "
-                   "si hace falta o comprobar en el corte de prueba." % (f2s(m["corr150"]), f1(m["sm150"])))
+        out.append(("bass", T("a_bass_yel") % (f2s(m["corr150"], lang), F1(m["sm150"]))))
     elif m["corr150"] is None:
-        out.append("Prácticamente sin graves por debajo de 150 Hz.")
+        out.append(("nobass", T("a_nobass")))
     if t.inner and (b >= 1 or RANK[st["sib"]] >= 1):
-        out.append("Es %s (diámetro interior), la zona más delicada del disco." % t.position_text())
+        out.append(("inner", T("a_inner") % t.position_text(lang)))
     if st["crest"] == "red":
-        out.append("Dinámica aplastada (crest %s dB): no se puede recuperar en el premáster." % f1(m["crest_db"]))
+        out.append(("crest", T("a_crest_red") % F1(m["crest_db"])))
     elif st["crest"] == "yellow" and st["lufs"] != "ok":
-        out.append("Máster comprimido (crest %s dB, %s LUFS)." % (f1(m["crest_db"]), f1(m["lufs"])))
+        out.append(("crest", T("a_comp") % (F1(m["crest_db"]), F1(m["lufs"]))))
     if m["tp_db"] > 0:
-        out.append("Picos inter-muestra por encima de 0 dBTP (%s dBTP): rebajar y dejar %s dBTP."
-                   % (f2(m["tp_db"]), f1(limits["tp_target"])))
+        out.append(("tp", T("a_overs") % (f2(m["tp_db"], lang), F1(limits["tp_target"]))))
     elif m["tp_db"] > limits["tp_target"]:
-        out.append("Picos reales en %s dBTP: recuperar headroom (%s dBTP)." % (f2(m["tp_db"]), f1(limits["tp_target"])))
+        out.append(("tp", T("a_tp") % (f2(m["tp_db"], lang), F1(limits["tp_target"]))))
     if t.info.is_float:
-        out.append("WAV en coma flotante: se entregará en entero (24 bits).")
-    if not out or all(s.startswith("Picos reales") for s in out):
-        clean = "Tema limpio en todos los parámetros."
-        out = [clean + (" Únicamente margen de pico." if out else "")]
-    return out
+        out.append(("float", T("a_float")))
+    codes = set(c for c, _ in out)
+    if not out or codes == {"tp"}:
+        return [T("a_clean") + (T("a_clean_tp") if out else "")]
+    return [txt for _, txt in out]
 
 
-def executive_summary(res):
-    """(frase inicial, [viñetas])"""
+def executive_summary(res, lang="es"):
+    """(frase inicial, [(títol, text)])"""
+    T = lambda k: tr(lang, k)  # noqa: E731
+    F1 = lambda v: f1(v, lang)  # noqa: E731
+    J = lambda xs: join(lang, xs)  # noqa: E731
     L = res.limits
     good = res.good
     reds = [t for t in good if t.worst() == 2]
@@ -289,121 +260,101 @@ def executive_summary(res):
     if hr:
         lo = min(t.m["tp_db"] for t in hr)
         hi = max(t.m["tp_db"] for t in hr)
-        who = ("los %d temas" % len(good)) if len(hr) == len(good) else join_es(t.pos for t in hr)
-        bullets.append(("Falta de headroom en %s." % who,
-                        "Picos reales entre %s y %s dBTP. El corte necesita margen; hay que rebajar y dejar "
-                        "los picos en -3/-6 dBTP." % (f2(lo), f2(hi))))
+        who = (T("all_tracks") % len(good)) if len(hr) == len(good) else J(t.pos for t in hr)
+        bullets.append((T("s_hr_head") % who, T("s_hr_txt") % (f2(lo, lang), f2(hi, lang))))
     cl = [t for t in good if t.status["fs"] == "red"]
     if cl:
-        bullets.append(("Clipping real de origen en %s." % join_es(t.pos for t in cl),
-                        "Tramos planos de muestras: %s ya viene%s recortado%s del máster."
-                        % ("ese tema" if len(cl) == 1 else "esos temas", "" if len(cl) == 1 else "n",
-                           "" if len(cl) == 1 else "s")))
+        bullets.append((T("s_clip_head") % J(t.pos for t in cl), T("s_clip_txt1") if len(cl) == 1 else T("s_clip_txtn")))
     bass = [t for t in good if bass_status(t) == 2]
     if bass:
-        txt = "Correlación por debajo de 150 Hz de %s, con energía Side/Mid de %s dB. Requieren mono en graves antes de cortar." % (
-            join_es(f2s(t.m["corr150"]) for t in bass), join_es(f1(t.m["sm150"]) for t in bass))
+        txt = T("s_bass_txt") % (J(f2s(t.m["corr150"], lang) for t in bass), J(F1(t.m["sm150"]) for t in bass))
         crit = [t for t in bass if t.is_last]
         if crit:
-            txt += " El caso de %s es crítico por ser final de cara." % join_es(t.pos for t in crit)
-        bullets.append(("Graves anchos / fuera de fase en %s." % join_es(t.pos for t in bass), txt))
+            txt += T("s_bass_crit") % J(t.pos for t in crit)
+        bullets.append((T("s_bass_head") % J(t.pos for t in bass), txt))
     sib_r = [t for t in good if t.status["sib"] == "red"]
     sib_y = [t for t in good if t.status["sib"] == "yellow"]
     if sib_r or sib_y:
-        head = "Sibilancia elevada en %s" % join_es(t.pos for t in (sib_r or sib_y))
-        txt = ""
+        head = T("s_sib_head") % J(t.pos for t in (sib_r or sib_y))
         if sib_r:
-            txt = "Picos de agudos a %s dB de la mezcla" % join_es(f1(t.m["sibilance_db"]) for t in sib_r)
+            txt = T("s_sib_red") % J(F1(t.m["sibilance_db"]) for t in sib_r)
             if sib_y:
-                txt += "; en menor grado en %s" % join_es(t.pos for t in sib_y)
-            txt += ". Se doma con de-esser."
+                txt += T("s_sib_less") % J(t.pos for t in sib_y)
+            txt += T("s_sib_end")
         else:
-            txt = "Sibilancia moderada. Se doma con de-esser suave."
-        bullets.append((head + ".", txt))
+            txt = T("s_sib_yel")
+        bullets.append((head, txt))
     comp = [t for t in good if t.status["lufs"] != "ok" or t.status["crest"] == "red"]
     if comp and len(comp) >= max(1, len(good) // 2):
-        bullets.append(("Máster maximizado.",
-                        "Entre %s y %s LUFS integrados, crest de %s a %s dB. La dinámica perdida no se recupera "
-                        "en el premáster." % (f1(min(t.m["lufs"] for t in good)), f1(max(t.m["lufs"] for t in good)),
-                                               f1(min(t.m["crest_db"] for t in good)),
-                                               f1(max(t.m["crest_db"] for t in good)))))
+        bullets.append((T("s_comp_head"), T("s_comp_txt") % (
+            F1(min(t.m["lufs"] for t in good)), F1(max(t.m["lufs"] for t in good)),
+            F1(min(t.m["crest_db"] for t in good)), F1(max(t.m["crest_db"] for t in good)))))
     fl = [t for t in good if t.info.is_float]
     if fl:
-        bullets.append(("WAV en coma flotante en %s." % join_es(t.pos for t in fl),
-                        "No apto para fábrica tal cual: hay que entregarlo en entero (PCM)."))
+        bullets.append((T("s_float_head") % J(t.pos for t in fl), T("s_float_txt")))
     rates = sorted(set(t.info.fs for t in good))
     if len(rates) > 1:
-        bullets.append(("Frecuencias de muestreo distintas.",
-                        "Hay temas a %s kHz. Conviene unificar." % join_es(fmt_khz(r) for r in rates)))
+        bullets.append((T("s_rates_head"), T("s_rates_txt") % J(_khz(r, lang) for r in rates)))
     bad = [t for t in res.tracks if not t.ok]
     if bad:
-        bullets.append(("Archivos ilegibles: %s." % join_es(t.pos for t in bad), "Revisar los archivos."))
+        bullets.append((T("s_bad_head") % J(t.pos for t in bad), T("s_bad_txt")))
     if reds:
-        lead = ("El disco no debe enviarse a corte tal cual: se han detectado problemas que conviene resolver "
-                "en un premáster específico de vinilo.")
+        lead = T("lead_red")
     elif yellows:
-        lead = "El disco es cortable con reservas: hay aspectos a vigilar."
+        lead = T("lead_yel")
     else:
-        lead = "El disco es apto para corte: todos los parámetros están dentro de los valores de referencia."
+        lead = T("lead_ok")
     return lead, bullets
 
 
-def global_diagnosis(res):
+def global_diagnosis(res, lang="es"):
+    T = lambda k: tr(lang, k)  # noqa: E731
+    F1 = lambda v: f1(v, lang)  # noqa: E731
     good = res.good
     if not good:
-        return "No hay temas analizables."
+        return T("g_none")
     L = res.limits
-    lo_l = min(t.m["lufs"] for t in good)
-    hi_l = max(t.m["lufs"] for t in good)
-    lo_c = min(t.m["crest_db"] for t in good)
-    hi_c = max(t.m["crest_db"] for t in good)
-    s = "Loudness integrado entre %s y %s LUFS y crest de %s a %s dB. " % (f1(lo_l), f1(hi_l), f1(lo_c), f1(hi_c))
-    if hi_l > L["lufs_yellow"]:
-        s += ("Es un máster pensado para reproducción digital, no para corte: al cortarlo tan caliente aparece "
-              "distorsión de trazado. ")
-    else:
-        s += "El nivel es adecuado para corte. "
+    s = T("g_loud") % (F1(min(t.m["lufs"] for t in good)), F1(max(t.m["lufs"] for t in good)),
+                       F1(min(t.m["crest_db"] for t in good)), F1(max(t.m["crest_db"] for t in good)))
+    s += T("g_hot") if max(t.m["lufs"] for t in good) > L["lufs_yellow"] else T("g_okl")
     ok_bass = [t for t in good if bass_status(t) == 0]
-    if len(ok_bass) >= len(good) * 2 / 3.0:
-        s += "La mayoría de temas tienen los graves bien centrados. "
-    else:
-        s += "Varios temas tienen los graves abiertos o fuera de fase. "
-    tp_all = all(t.m["tp_db"] > L["tp_red"] for t in good)
-    if tp_all:
-        s += "El margen de pico afecta a todos los temas."
+    s += T("g_bass_ok") if len(ok_bass) >= len(good) * 2 / 3.0 else T("g_bass_bad")
+    if all(t.m["tp_db"] > L["tp_red"] for t in good):
+        s += T("g_tp_all")
     return s.strip()
 
 
-def delivery_notes(res):
+def delivery_notes(res, lang="es"):
+    T = lambda k: tr(lang, k)  # noqa: E731
+    J = lambda xs: join(lang, xs)  # noqa: E731
     L = res.limits
     good = res.good
-    notes = [("Origen ideal.", "Pedir un premáster de vinilo con la fase final de loudness retirada o muy relajada, "
-                               "a 24 bits y frecuencia nativa, con picos reales en -3/-6 dBTP y crest > 14 dB.")]
+    notes = [(T("d_ideal_h"), T("d_ideal"))]
     acts = []
     if any(t.m["tp_db"] > L["tp_target"] for t in good):
-        acts.append("rebajar nivel para recuperar margen de pico")
+        acts.append(T("d_act_hr"))
     bass = [t.pos for t in good if bass_status(t) == 2]
     if bass:
-        acts.append("mono en graves en %s" % join_es(bass))
+        acts.append(T("d_act_mono") % J(bass))
     sib = [t.pos for t in good if RANK[t.status["sib"]] >= 1]
     if sib:
-        acts.append("de-esser en %s" % join_es(sib))
+        acts.append(T("d_act_deess") % J(sib))
     cl = [t.pos for t in good if t.status["fs"] == "red"]
     if cl:
-        acts.append("declip en %s (o pedir copia sin clipping)" % join_es(cl))
+        acts.append(T("d_act_declip") % J(cl))
     if acts:
-        notes.append(("Si solo hay este máster.", "Reprocesar: " + "; ".join(acts) + "."))
+        notes.append((T("d_only_h"), T("d_reproc") + "; ".join(acts) + "."))
     ends = [t for t in good if t.is_last and (bass_status(t) >= 1 or RANK[t.status["sib"]] >= 1)]
     if ends:
-        notes.append(("Secuenciación.", "Punto delicado: %s al final de cara. Lo resuelven los ajustes propuestos o "
-                                        "un cambio de orden." % join_es(t.pos for t in ends)))
+        notes.append((T("d_seq_h"), T("d_seq_bad") % J(t.pos for t in ends)))
     else:
-        notes.append(("Secuenciación.", "Correcta en lo esencial: ningún tema problemático cae al final de cara."))
-    notes.append(("Entrega.", "Un WAV por tema, con cabecera, sin normalizar, indicando orden de caras y duraciones."))
+        notes.append((T("d_seq_h"), T("d_seq_ok")))
+    notes.append((T("d_deliv_h"), T("d_deliv")))
     return notes
 
 
-METHODOLOGY = ("Mediciones: loudness ITU-R BS.1770-4 (LUFS integrado), pico real sobremuestreado x4 (dBTP), "
-               "muestras a fondo de escala y tramos planos (clipping), crest factor (pico/RMS), correlación de fase "
-               "y energía Side/Mid por debajo de 150 Hz (Butterworth 4.º orden), energía de sibilancia 5-9 kHz "
-               "(pico de ventana de 50 ms respecto al RMS de la mezcla).")
+def methodology(lang="es"):
+    return tr(lang, "methodology")
+
+
+METHODOLOGY = methodology("es")

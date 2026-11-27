@@ -1,6 +1,6 @@
 @echo off
 REM ================================================================
-REM  VinylPremaster - genera dist\VinylPremaster\VinylPremaster.exe
+REM  Vinyl Report and Repair - genera dist\VinylReportRepair\VinylReportRepair.exe
 REM  Requisit: Python 3.8.10 de 64 bits ("Windows installer (64-bit)")
 REM  https://www.python.org/downloads/release/python-3810/
 REM ================================================================
@@ -22,7 +22,7 @@ if errorlevel 1 goto :error
 pyinstaller --noconfirm --clean VinylPremaster.spec
 if errorlevel 1 goto :error
 echo.
-echo  FET: carpeta dist\VinylPremaster (dins hi ha VinylPremaster.exe)
+echo  FET: carpeta dist\VinylReportRepair (dins hi ha VinylReportRepair.exe)
 pause
 exit /b 0
 :error

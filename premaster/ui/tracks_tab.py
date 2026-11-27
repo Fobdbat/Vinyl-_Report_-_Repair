@@ -6,6 +6,7 @@ from tkinter import ttk, filedialog, messagebox, simpledialog
 
 from ..project import WAV_EXTS, filename_key
 from ..analysis import fdur
+from ..texts import APP_NAME
 from . import dnd
 from . import theme as th
 from .common import ProgressBar
@@ -106,7 +107,8 @@ class TracksTab(tk.Frame):
             sides.grid_columnconfigure(c, weight=1, uniform="s")
             self.lists[s] = sl
         sides.grid_rowconfigure(0, weight=1)
-        tk.Label(self, text="Arrossega els WAV des de l'Explorador a cada cara (s'ordenen alfabèticament) o obre un "
+        tk.Label(self, text="Arrossega els WAV des de l'Explorador a cada cara (els nous van al final, ordenats "
+                            "alfabèticament entre ells) o obre un "
                             "projecte de VinylTracklist. L'ordre de cares importa: el final de cada cara és la zona "
                             "més delicada del disc.", bg=th.BG, fg=th.MUTED, font=th.FONTS["small"],
                  wraplength=1100, justify="left").pack(fill="x", padx=10)
@@ -149,7 +151,7 @@ class TracksTab(tk.Frame):
             elif p.lower().endswith(WAV_EXTS):
                 files.append(p)
         if not files:
-            messagebox.showwarning("VinylPremaster", "Només es poden carregar fitxers WAV.", parent=self)
+            messagebox.showwarning(APP_NAME, "Només es poden carregar fitxers WAV.", parent=self)
             return
         self.app.cfg["last_dir"] = os.path.dirname(files[0])
         self.app.project.add_files(side, files)
@@ -183,7 +185,7 @@ class TracksTab(tk.Frame):
     def clear(self):
         if self.app.project.is_empty():
             return
-        if messagebox.askyesno("VinylPremaster", "Vols buidar la llista de temes?", parent=self):
+        if messagebox.askyesno(APP_NAME, "Vols buidar la llista de temes?", parent=self):
             self.app.project.clear()
             self.app.project_changed()
             self.refresh()

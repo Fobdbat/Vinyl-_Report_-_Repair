@@ -8,9 +8,12 @@ from tkinter import ttk, messagebox
 
 from ..audio_io import read_audio
 from ..reports import repair_report
+import functools
+
+from ..texts import APP_NAME
 from . import player as pl
 from . import theme as th
-from .common import ReportView
+from .common import ReportView, lang_selector
 
 
 def fmt_time(s):
@@ -33,6 +36,7 @@ class ResultTab(tk.Frame):
         ttk.Button(top, text="Obrir la carpeta de sortida", command=self.open_out).pack(side="left", padx=6)
         self.lbl = tk.Label(top, text="", bg=th.BG, fg=th.MUTED)
         self.lbl.pack(side="left", padx=10)
+        lang_selector(top, app).pack(side="right")
 
         ab = tk.Frame(self, bg=th.PANEL, highlightthickness=1, highlightbackground=th.BORDER)
         ab.pack(fill="x", padx=10, pady=4)
@@ -80,7 +84,7 @@ class ResultTab(tk.Frame):
             self.cb.set("")
             self.lbl.configure(text="")
             return
-        self.view.set(repair_report.layout, rr)
+        self.view.set(functools.partial(repair_report.layout, lang=self.app.report_lang()), rr)
         self.lbl.configure(text="Sortida: %s" % rr.settings.out_dir)
         vals = ["%s  %s" % (r.t.pos, r.t.title) for r in rr.tracks]
         self.cb.configure(values=vals)
@@ -120,7 +124,7 @@ class ResultTab(tk.Frame):
             b, _ = read_audio(r.out_path)
             self.player.load(a, b, ia.fs, r.t.m["lufs"], r.m_after["lufs"])
         except Exception as exc:
-            messagebox.showerror("VinylPremaster", "No s'ha pogut carregar l'àudio:\n%s" % exc, parent=self)
+            messagebox.showerror(APP_NAME, "No s'ha pogut carregar l'àudio:\n%s" % exc, parent=self)
             return False
         finally:
             self.winfo_toplevel().configure(cursor="")
@@ -141,7 +145,7 @@ class ResultTab(tk.Frame):
             if self.player.play():
                 self.btn_play.configure(text="■ Aturar")
         except Exception as exc:
-            messagebox.showerror("VinylPremaster", "No s'ha pogut reproduir:\n%s" % exc, parent=self)
+            messagebox.showerror(APP_NAME, "No s'ha pogut reproduir:\n%s" % exc, parent=self)
 
     def switch(self):
         self.player.match = bool(self.var_match.get())

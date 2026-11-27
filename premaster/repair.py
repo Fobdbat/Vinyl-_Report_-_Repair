@@ -13,7 +13,8 @@ import tempfile
 import numpy as np
 
 from . import dsp
-from .analysis import classify, RANK, f1, f2s, join_es
+from .analysis import classify, RANK
+from .texts import tr, fmt_item, join
 from .audio_io import read_audio, write_audio, output_bits, same_path
 
 
@@ -29,8 +30,8 @@ class RepairSettings(object):
 class TrackRepair(object):
     def __init__(self, t):
         self.t = t
-        self.done = []        # textos del que s'ha fet
-        self.not_done = []    # textos del que no s'ha pogut fer o queda pendent
+        self.done = []        # (clau, [valors]) del que s'ha fet; vegeu texts.fmt_item
+        self.not_done = []    # (clau, [valors]) del que no s'ha pogut fer o queda pendent
         self.out_path = None
         self.bit_exact = False
         self.m_after = None
@@ -72,23 +73,23 @@ def _verdict(r, limits):
     m = r.m_after
     red, res = [], []
     if st["fs"] == "red":
-        red.append("sigue habiendo clipping (%d muestras en tramos planos)" % m["clipped_samples"])
+        red.append(("r_clip", [m["clipped_samples"]]))
     if st["tp"] == "red":
-        red.append("pico real en %s dBTP" % f1(m["tp_db"]))
+        red.append(("r_tp", [("f1", m["tp_db"])]))
     if st["corr"] == "red" or st["sm"] == "red":
-        red.append("graves abiertos (corr. %s; Side/Mid %s dB)" % (f2s(m["corr150"]), f1(m["sm150"])))
+        red.append(("r_bass", [("f2s", m["corr150"]), ("f1", m["sm150"])]))
     if st["sib"] == "red":
-        red.append("sibilancia alta (%s dB)" % f1(m["sibilance_db"]))
+        red.append(("r_sib", [("f1", m["sibilance_db"])]))
     if st["crest"] != "ok" or st["lufs"] != "ok":
-        res.append("dinámica limitada (crest %s dB): no recuperable en el premáster" % f1(m["crest_db"]))
+        res.append(("r_dyn", [("f1", m["crest_db"])]))
     if st["tp"] == "yellow":
-        res.append("pico real en %s dBTP" % f1(m["tp_db"]))
+        res.append(("r_tp", [("f1", m["tp_db"])]))
     if st["corr"] == "yellow" or st["sm"] == "yellow":
-        res.append("graves algo anchos: comprobar en corte de prueba")
+        res.append(("r_bass_y", []))
     if st["sib"] == "yellow":
-        res.append("sibilancia moderada (%s dB)" % f1(m["sibilance_db"]))
+        res.append(("r_sib_y", [("f1", m["sibilance_db"])]))
     if r.declip_fixed:
-        res.append("declip: reconstrucción/mitigación, no recupera el original")
+        res.append(("r_declip", []))
     if red:
         return "no_apto", red + res
     if res:
@@ -131,33 +132,32 @@ def run_repair(analysis, plan, settings, progress=None, cancelled=None):
                 y, fixed, skipped = dsp.declip(y)
                 r.declip_fixed = fixed
                 if fixed:
-                    r.done.append("declip (%d muestras reconstruidas)" % fixed)
+                    r.done.append(("d_declip", [fixed]))
                     r.processed = True
                 if skipped:
-                    r.not_done.append("declip: %d tramos demasiado largos no se han reconstruido" % skipped)
+                    r.not_done.append(("n_declip_long", [skipped]))
             elif t.m["clipped_samples"] > 0:
-                r.not_done.append("clipping de origen sin tratar (declip desactivado)")
+                r.not_done.append(("n_clip_off", []))
             bstat = max(RANK[t.status["corr"]], RANK[t.status["sm"]])
             if acts.get("bass_mono") and x.shape[1] >= 2:
                 y = dsp.bass_mono(y, fs, settings.bass_fc)
                 r.processed = True
                 r._bass = True
-                r.done.append("mono en graves < %d Hz" % int(settings.bass_fc))
+                r.done.append(("d_mono", [int(settings.bass_fc)]))
             elif bstat == 2:
-                r.not_done.append("graves anchos sin corregir (mono en graves desactivado)")
+                r.not_done.append(("n_bass_off", []))
             if acts.get("deess"):
                 before = dsp.sibilance_db(y, fs)
                 y2, after, red = dsp.deess(y, fs, settings.deess_target)
                 if red > 0.05:
                     y = y2
                     r.processed = True
-                    kind = "marcado" if before > limits["sib_red"] else "suave"
-                    r.done.append("de-esser %s (sibilancia %s -> %s dB)" % (kind, f1(before), f1(after)))
+                    kind = "k_strong" if before > limits["sib_red"] else "k_gentle"
+                    r.done.append(("d_deess", [("t", kind), ("f1", before), ("f1", after)]))
                     if after > settings.deess_target + 0.5:
-                        r.not_done.append("de-esser: no se ha llegado al objetivo (%s dB; máx. 12 dB de reducción)"
-                                          % f1(after))
+                        r.not_done.append(("n_deess_target", [("f1", after)]))
             elif RANK[t.status["sib"]] == 2:
-                r.not_done.append("sibilancia alta sin tratar (de-esser desactivado)")
+                r.not_done.append(("n_sib_off", []))
             if info.is_float:
                 r.processed = True
             tp1[t.id] = dsp.true_peak(y, fs)
@@ -201,7 +201,7 @@ def run_repair(analysis, plan, settings, progress=None, cancelled=None):
                 write_audio(out, y, info.fs, bits, seed=k + 1)
                 del y
             if gain < 0:
-                r.done.append("headroom (%s dB)" % f1(gain))
+                r.done.append(("d_headroom", [("f1", gain)]))
             y2, info2 = read_audio(out)
             r.m_after = dsp.measure(y2, info2.fs, info2.bits, info2.is_float)
             del y2
@@ -210,13 +210,12 @@ def run_repair(analysis, plan, settings, progress=None, cancelled=None):
             r.status_after, _ = classify(r.m_after, limits, t.inner)
             if getattr(r, "_bass", False) and t.m["corr150"] is not None:
                 for i, d in enumerate(r.done):
-                    if d.startswith("mono en graves"):
-                        r.done[i] = "mono en graves < %d Hz (corr. %s -> %s; S/M %s -> %s dB)" % (
-                            int(settings.bass_fc), f2s(t.m["corr150"]), f2s(r.m_after["corr150"]),
-                            f1(t.m["sm150"]), f1(r.m_after["sm150"]))
+                    if d[0] == "d_mono":
+                        r.done[i] = ("d_mono_full", [int(settings.bass_fc), ("f2s", t.m["corr150"]),
+                                                     ("f2s", r.m_after["corr150"]), ("f1", t.m["sm150"]),
+                                                     ("f1", r.m_after["sm150"])])
             if r.status_after.get("crest") != "ok":
-                r.not_done.append("dinámica (crest %s dB): no se puede recuperar; lo ideal es un premáster "
-                                  "sin limitador" % f1(r.m_after["crest_db"]))
+                r.not_done.append(("n_crest", [("f1", r.m_after["crest_db"])]))
             r.verdict, r.reasons = _verdict(r, limits)
             res.tracks.append(r)
         res.album_tp_after = max(r.m_after["tp_db"] for r in res.tracks)
@@ -227,24 +226,34 @@ def run_repair(analysis, plan, settings, progress=None, cancelled=None):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def actions_line(r):
+def actions_line(r, lang="es"):
     if r.bit_exact:
-        return "sin cambios (copia idéntica)"
+        return tr(lang, "act_identical")
     if not r.done:
-        return "solo conversión de formato" if r.t.info.is_float else "sin cambios"
-    return " + ".join(r.done)
+        return tr(lang, "act_format") if r.t.info.is_float else tr(lang, "act_none")
+    return " + ".join(fmt_item(lang, d) for d in r.done)
 
 
-VERDICT_TEXT = {"apto": "APTO PARA FÁBRICA", "reservas": "APTO CON RESERVAS", "no_apto": "NO APTO"}
+def items_text(items, lang="es"):
+    return [fmt_item(lang, it) for it in items]
 
 
-def summary_sentence(res):
+def verdict_text(v, lang="es"):
+    return tr(lang, "v_" + v)
+
+
+def verdict_short(v, lang="es"):
+    return tr(lang, "vs_" + v)
+
+
+VERDICT_TEXT = {k: tr("es", "v_" + k) for k in ("apto", "reservas", "no_apto")}
+
+
+def summary_sentence(res, lang="es"):
     v = res.overall()
-    n = len(res.tracks)
     if v == "apto":
-        return "Los %d temas cumplen los valores de referencia para corte." % n
+        return tr(lang, "sum_ok") % len(res.tracks)
     if v == "reservas":
-        return ("Se puede enviar a fábrica: no quedan problemas críticos, pero hay aspectos que el premáster no "
-                "puede corregir (ver reservas).")
+        return tr(lang, "sum_res")
     bad = [r.t.pos for r in res.tracks if r.verdict == "no_apto"]
-    return "Quedan problemas críticos en %s: revisar antes de enviar a fábrica." % join_es(bad)
+    return tr(lang, "sum_bad") % join(lang, bad)

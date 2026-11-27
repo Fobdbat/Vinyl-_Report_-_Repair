@@ -62,8 +62,9 @@ class Project(object):
         return not any(self.sides.values())
 
     def add_files(self, side, paths):
-        self.sides[side].extend(TrackItem(p) for p in paths)
-        self.sides[side].sort(key=lambda t: filename_key(t.path))
+        """Afegeix WAV al final de la cara, ordenats alfabèticament entre ells.
+        Els que ja hi eren no canvien d'ordre. Si la cara és buida, queda tota en ordre alfabètic."""
+        self.sides[side].extend(TrackItem(p) for p in sorted(paths, key=filename_key))
 
     def locate(self, tid):
         for name in self.names():
