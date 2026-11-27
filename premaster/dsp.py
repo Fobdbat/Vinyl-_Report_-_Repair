@@ -181,6 +181,8 @@ SIB_MIN_FLATNESS = 0.6         # 0 = to pur, 1 = soroll blanc (les «s» reals: 
 SIB_MAX_DUR_S = 0.4
 SIB_GATE_DB = -20.0            # ignora els trams més de 20 dB per sota de les parts fortes
 SIB_LOCAL_S = 2.0              # finestra de la mescla de referència (±1 s)
+SIB_REF_FLOOR_DB = -10.0       # la referència no baixa de 10 dB per sota de les parts fortes del tema
+                               # (en un passatge gairebé buit, una consonant no ha de semblar enorme)
 
 
 def _win_power(y, win, hop):
@@ -232,7 +234,8 @@ def sibilance_events(x, fs, win_s=0.05):
     lvl = 10.0 * np.log10(p_loc)
     ref = float(np.percentile(lvl, 95))
     over_body = 10.0 * np.log10(p_s / p_body)
-    strength = 10.0 * np.log10(p_s / p_loc)
+    p_ref = np.maximum(p_loc, 10.0 ** ((ref + SIB_REF_FLOOR_DB) / 10.0))
+    strength = 10.0 * np.log10(p_s / p_ref)
     cand = (over_body > SIB_MIN_OVER_BODY_DB) & (lvl > ref + SIB_GATE_DB)
     events = []
     n = cand.size
@@ -284,7 +287,8 @@ def measure(x, fs, bits=24, is_float=False):
     tp = true_peak(x, fs)
     fs_count, clipped, _segs = clip_stats(x, bits, is_float)
     corr, sm = low_band_stereo(x, fs)
-    sib_db, sib_t, sib_n = sibilance_summary(sibilance_events(x, fs))
+    sib_ev = sibilance_events(x, fs)
+    sib_db, sib_t, sib_n = sibilance_summary(sib_ev)
     return {
         "duration": x.shape[0] / float(fs),
         "lufs": integrated_lufs(x, fs),
@@ -299,6 +303,7 @@ def measure(x, fs, bits=24, is_float=False):
         "sibilance_db": sib_db,
         "sib_time": sib_t,
         "sib_count": sib_n,
+        "sib_events": [(round(e["t"], 3), round(e["db"], 2)) for e in sib_ev],
         "channels": x.shape[1],
     }
 
@@ -321,14 +326,20 @@ def bass_mono(x, fs, fc=150.0):
     return y
 
 
-def deess(x, fs, target_db, max_reduction_db=12.0, iterations=6):
+def _not_skipped(events, skip_times, tol):
+    return [e for e in events if not any(abs(e["t"] - s) <= tol for s in skip_times)]
+
+
+def deess(x, fs, target_db, max_reduction_db=12.0, iterations=6, skip_times=(), skip_tol=0.15):
     """De-esser de banda partida (5–9 kHz), de fase zero, que només actua sobre les «s» detectades.
 
     A més d'uns 50 ms de qualsevol «s» detectada (trompeta, plats, la resta del tema) el guany és 1.
     Objectiu en dB amb la mateixa mètrica que l'anàlisi.
-    Retorna (senyal, sibilància final en dB, reducció màxima aplicada en dB).
+    skip_times: instants (s) de les «s» que l'usuari ha desmarcat; no es toquen i no compten per a l'objectiu.
+    Retorna (senyal, sibilància final de les «s» tractables en dB, reducció màxima aplicada en dB).
     """
-    events = sibilance_events(x, fs)
+    skip_times = tuple(skip_times or ())
+    events = _not_skipped(sibilance_events(x, fs), skip_times, skip_tol)
     current = sibilance_summary(events)[0]
     if current <= target_db:
         return x.copy(), current, 0.0
@@ -340,7 +351,10 @@ def deess(x, fs, target_db, max_reduction_db=12.0, iterations=6):
     mid = x.mean(axis=1)
     w = max(1, int(round(0.005 * fs)))
     env = np.sqrt(np.maximum(np.convolve(det * det, np.ones(w) / w, mode="same"), EPS))
-    ref = np.sqrt(np.maximum(uniform_filter1d(mid * mid, size=max(1, int(SIB_LOCAL_S * fs)), mode="nearest"), EPS))
+    p_loc = np.maximum(uniform_filter1d(mid * mid, size=max(1, int(SIB_LOCAL_S * fs)), mode="nearest"), EPS)
+    step = max(1, int(0.025 * fs))
+    floor = 10.0 ** ((float(np.percentile(10.0 * np.log10(p_loc[::step]), 95)) + SIB_REF_FLOOR_DB) / 10.0)
+    ref = np.sqrt(np.maximum(p_loc, floor))
     pad = int(0.02 * fs)
     mask = np.zeros(mid.size, dtype=bool)
     for e in events:
@@ -357,7 +371,7 @@ def deess(x, fs, target_db, max_reduction_db=12.0, iterations=6):
         g = minimum_filter1d(g, size=max(3, int(0.004 * fs)))
         g = np.clip(signal.sosfiltfilt(smooth, g), g_min, 1.0)
         y = rest + band * g[:, None]
-        current = sibilance_db(y, fs)
+        current = sibilance_summary(_not_skipped(sibilance_events(y, fs), skip_times, skip_tol))[0]
         gain = g
         if current <= target_db + 0.25:
             break

@@ -170,6 +170,22 @@ class DspTests(unittest.TestCase):
         self.assertGreater(red, 3)
         self.assertLess(float(np.abs(y[seg] - x[seg]).max()), 1e-6)               # la trompeta no es toca
 
+    def test_deesser_respects_skipped_points(self):
+        rng = np.random.RandomState(5)
+        n = 8 * FS
+        starts = [k * FS + FS // 2 for k in range(6)]
+        base, ess = self._voice_with_s(n, rng, starts=starts)
+        x = stereo(base + ess)
+        ev = dsp.sibilance_events(x, FS)
+        self.assertEqual(len(ev), 6)
+        keep = ev[2]
+        y, after, red = dsp.deess(x, FS, target_db=dsp.sibilance_db(x, FS) - 6.0, skip_times=[keep["t"]])
+        self.assertGreater(red, 3)
+        seg = slice(keep["start"], keep["end"])
+        self.assertLess(float(np.abs(y[seg] - x[seg]).max()), 1e-6)               # la «s» desmarcada no es toca
+        other = slice(ev[3]["start"], ev[3]["end"])
+        self.assertGreater(float(np.abs(y[other] - x[other]).max()), 1e-3)         # les altres sí
+
     def test_deesser_noop_when_ok(self):
         x = stereo(0.3 * np.sin(2 * np.pi * 300 * t(3)))
         y, after, red = dsp.deess(x, FS, target_db=-9.0)

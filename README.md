@@ -1,4 +1,4 @@
-# Vinyl Report & Repair 1.2
+# Vinyl Report & Repair 1.2.1
 
 (Codi intern: `premaster`. Executable: `VinylReportRepair.exe`.)
 
@@ -8,7 +8,7 @@ Anàlisi i reparació de premàster per a vinil. Windows 7, 8, 10 i 11 de **64 b
 
 1. **Temes** — Obrir un projecte de VinylTracklist (`.vtracklist`) o arrossegar els WAV a la cara A i B. Els nous van al final de la cara, ordenats alfabèticament entre ells; si la cara és buida, queda tota en ordre alfabètic. ▲ ▼ per canviar l'ordre. L'ordre importa: el final de cada cara (diàmetre interior) és més exigent. Botó **Analitzar**.
 2. **Anàlisi** — Informe inicial en castellà o anglès (*Informe técnico de premasterizado para vinilo* / *Vinyl Premastering Technical Report*): resum executiu, taula per tema amb colors, gràfics de loudness i crest, diagnòstic global, què ajustar a cada tema i com lliurar els WAV. Exportable a PDF.
-3. **Reparació** — Proposta marcada segons l'anàlisi (declip, mono en graves, de-esser), editable tema a tema. Ajustos: pic real objectiu (headroom, −3 dBTP), objectiu del de-esser (−9 dB), tall del mono en graves (150 Hz), bits de sortida (*igual que l'original* o 24), carpeta de sortida. Botó **Reparar**.
+3. **Reparació** — Proposta marcada segons l'anàlisi (declip, mono en graves, de-esser), editable tema a tema. A la columna **Punts «s»** hi ha, per a cada tema, la llista de «s» que tractarà el de-esser: es poden escoltar (botó *Escolta*) i desmarcar les que no s'han de corregir. Ajustos: pic real objectiu (headroom, −3 dBTP), objectiu del de-esser (−9 dB), tall del mono en graves (150 Hz), bits de sortida (*igual que l'original* o 24), carpeta de sortida. Botó **Reparar**.
 4. **Resultat i escolta A/B** — Informe de reparació (abans/després, què s'ha fet, què no s'ha pogut fer, veredicte *Apto / Apto con reservas / No apto*) i reproductor A/B: original i reparat sincronitzats, canvi instantani al mateix punt, opció d'igualar nivell per sentir només el processament. Tecles: espai, A, B.
 5. **Comparar versions** — Dos WAV qualssevol (p. ex. màster de vinil i de CD): mesures de tots dos, test d'anul·lació (alineació automàtica, ajust de guany, residu), MD5 de les mostres i comparació byte a byte. Informe PDF.
 
@@ -23,7 +23,7 @@ Els llindars i objectius es poden canviar a *Eines › Llindars i objectius*. La
 - Clipping: mostres en trams plans (3 o més mostres idèntiques al màxim) i mostres a fons d'escala
 - Crest factor (pic de mostra − RMS)
 - Correlació L/R i energia Side/Mid per sota de 150 Hz
-- Sibilància (des de la 1.2): es detecten les «s» una a una. Una «s» és un esclat curt (< 400 ms), sense to, on l'energia de 5–9 kHz supera el cos del so (0,5–4 kHz) en aquell mateix instant. Es descarten els sons amb to (trompeta, notes agudes, buscats des de 4 kHz), els sostinguts (plats, cues) i els que tenen més energia per sobre de 10 kHz que a 5–9 kHz (charleston). El valor és el de la «s» més forta respecte de la mescla dels ±1 s que l'envolten, de manera que no depèn del volum ni de la dinàmica del tema. L'informe diu en quin minut és, per anar-la a escoltar.
+- Sibilància (des de la 1.2): es detecten les «s» una a una. Una «s» és un esclat curt (< 400 ms), sense to, on l'energia de 5–9 kHz supera el cos del so (0,5–4 kHz) en aquell mateix instant. Es descarten els sons amb to (trompeta, notes agudes, buscats des de 4 kHz), els sostinguts (plats, cues) i els que tenen més energia per sobre de 10 kHz que a 5–9 kHz (charleston). El valor és el de la «s» més forta respecte de la mescla dels ±1 s que l'envolten, de manera que no depèn del volum ni de la dinàmica del tema. L'informe diu en quin instant és (amb dècimes de segon), per anar-la a escoltar. La referència no baixa mai de 10 dB per sota de les parts fortes del tema, perquè en un passatge gairebé buit una consonant no sembli enorme.
 
 ## Reparació
 
@@ -58,6 +58,7 @@ El resultat és una **carpeta** `VinylReportRepair` amb `VinylReportRepair.exe` 
 
 ## Canvis
 
+- **1.2.1** — Annex «Punts a escoltar abans de reparar» a l'informe d'anàlisi (cada «s» que tractaria el de-esser, amb minut, segon i nivell). A la pestanya Reparació, columna «Punts «s»»: llista de punts amb botó *Escolta* (3 s al voltant del punt) i casella per desmarcar els que no s'han de corregir; el de-esser no els toca i l'informe de reparació ho indica. Una «s» mantinguda a petició ja no fa que el tema surti «No apte», sinó «Amb reserves». Referència de sibilància amb sostre (−10 dB respecte de les parts fortes), instants amb dècimes, signe + als valors positius i nota «— = cap «s» detectada».
 - **1.2** — Sibilància nova per esdeveniments (menys falsos positius amb trompeta, plats i temes dinàmics) i de-esser que només toca les «s». «Fora de fase» només amb correlació negativa; si no, «greus oberts». El diagnòstic global ja no diu «màster per a digital» per un sol tema per sobre de −12 LUFS.
 - **1.1** — Informes en castellà o anglès, nom «Vinyl Report & Repair», els WAV nous van al final de la cara.
 

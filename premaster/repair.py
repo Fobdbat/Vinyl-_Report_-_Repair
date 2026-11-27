@@ -37,6 +37,7 @@ class TrackRepair(object):
         self.m_after = None
         self.status_after = {}
         self.verdict = "apto"
+        self.deess_skip = ()  # instants de «s» que l'usuari ha decidit no tocar
         self.reasons = []
         self.processed = False
         self.out_bits = None
@@ -68,10 +69,26 @@ def default_out_dir(analysis):
     return os.path.join(base, "Premaster_vinilo")
 
 
+def _kept_sib_status(r, limits):
+    """Estat de sibilància sense comptar les «s» que l'usuari ha decidit no tocar."""
+    rest = [db for tt, db in r.m_after.get("sib_events", [])
+            if not any(abs(tt - s) <= 0.15 for s in r.deess_skip)]
+    v = max(rest) if rest else dsp.FLOOR_DB
+    st = "red" if v > limits["sib_red"] else ("yellow" if v > limits["sib_yellow"] else "ok")
+    if st == "yellow" and r.t.inner:
+        st = "red"
+    return st
+
+
 def _verdict(r, limits):
-    st = r.status_after
+    st = dict(r.status_after)
     m = r.m_after
     red, res = [], []
+    if r.deess_skip and st["sib"] != "ok":
+        kept = _kept_sib_status(r, limits)
+        if RANK[kept] < RANK[st["sib"]]:
+            res.append(("r_sib_kept", [("f1", m["sibilance_db"])]))
+            st["sib"] = kept
     if st["fs"] == "red":
         red.append(("r_clip", [m["clipped_samples"]]))
     if st["tp"] == "red":
@@ -147,8 +164,16 @@ def run_repair(analysis, plan, settings, progress=None, cancelled=None):
             elif bstat == 2:
                 r.not_done.append(("n_bass_off", []))
             if acts.get("deess"):
-                before = dsp.sibilance_db(y, fs)
-                y2, after, red = dsp.deess(y, fs, settings.deess_target)
+                skip = tuple(acts.get("deess_skip") or ())
+                r.deess_skip = skip
+                ev = dsp.sibilance_events(y, fs)
+                before = dsp.sibilance_summary(dsp._not_skipped(ev, skip, 0.15))[0]
+                y2, after, red = dsp.deess(y, fs, settings.deess_target, skip_times=skip)
+                if skip:
+                    left = [e["t"] for e in ev if e["db"] > settings.deess_target and
+                            any(abs(e["t"] - s) <= 0.15 for s in skip)]
+                    if left:
+                        r.not_done.append(("n_deess_skip", [len(left), ("times", left)]))
                 if red > 0.05:
                     y = y2
                     r.processed = True

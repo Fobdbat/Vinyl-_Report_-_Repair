@@ -25,7 +25,7 @@ METRICS = ("lufs", "tp", "fs", "crest", "corr", "sm", "sib")
 
 
 # ------------------------------------------------------------------ format
-from .texts import f1, f2, f2s, fdur, join, tr, fmt_khz as _khz  # noqa: E402,F401
+from .texts import f1, f2, f2s, fdur, ftime, join, tr, fmt_khz as _khz  # noqa: E402,F401
 
 
 def join_es(items):
@@ -99,6 +99,20 @@ def out_of_phase(t):
     """Fora de fase només amb correlació negativa; si no, són greus oberts (amples)."""
     c = t.m.get("corr150") if t.ok else None
     return c is not None and c < 0.0
+
+
+def sib_points(t, target_db):
+    """Les «s» que tractaria el de-esser (per sobre de l'objectiu), en ordre de temps: [(s, dB)]."""
+    if not t.ok:
+        return []
+    return [(tt, db) for tt, db in t.m.get("sib_events", []) if db > target_db]
+
+
+def review_points(t, limits):
+    """Punts a escoltar abans de reparar: només als temes on es proposa de-esser."""
+    if not t.ok or RANK[t.status["sib"]] < 1:
+        return []
+    return sib_points(t, limits["deess_target"])
 
 
 def suggested_actions(t, limits):
@@ -222,7 +236,7 @@ def track_advice(t, limits, lang="es"):
         out.append(("clip", T("a_clip") % m["clipped_samples"]))
     elif st["fs"] == "yellow":
         out.append(("fs", T("a_fs") % m["fs_samples"]))
-    when = fdur(m["sib_time"]) if m.get("sib_time") is not None else "—"
+    when = ftime(m["sib_time"], lang) if m.get("sib_time") is not None else "—"
     if st["sib"] == "red":
         key = "a_sib_extreme" if m["sibilance_db"] > limits["sib_red"] else "a_sib_high"
         out.append(("sib", T(key) % (when, F1(m["sibilance_db"]))))

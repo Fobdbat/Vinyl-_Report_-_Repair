@@ -68,6 +68,18 @@ class PipelineTests(unittest.TestCase):
         # Els originals no es toquen
         self.assertTrue(all(os.path.isfile(t.path) for t in res.tracks))
 
+    def test_user_kept_sibilance(self):
+        res = analyze(self._project())
+        a01 = [t for t in res.tracks if t.pos == "A01"][0]
+        plan = {t.id: suggested_actions(t, res.limits) for t in res.tracks}
+        plan[a01.id]["deess_skip"] = [tt for tt, db in a01.m["sib_events"]]     # totes sense tocar
+        rr = run_repair(res, plan, RepairSettings(os.path.join(self.d, "out")))
+        r = [x for x in rr.tracks if x.t.pos == "A01"][0]
+        self.assertTrue(any(k == "n_deess_skip" for k, _ in r.not_done))
+        self.assertFalse(any(k == "d_deess" for k, _ in r.done))
+        self.assertTrue(any(k == "r_sib_kept" for k, _ in r.reasons))
+        self.assertFalse(any(k == "r_sib" for k, _ in r.reasons))
+
     def test_bit_exact_copy_when_nothing_to_do(self):
         x = to_cd(music(5, 9), peak_db=-6.0)
         p1 = os.path.join(self.d, "A01_ok.wav")

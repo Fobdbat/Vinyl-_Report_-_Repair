@@ -93,6 +93,18 @@ class ReportTests(unittest.TestCase):
         for s in ("Ajustes", "Hecho", "antes ", "mono en graves", "sin cambios"):
             self.assertNotIn(s, en)
 
+    def test_points_annex(self):
+        from premaster.analysis import review_points
+        flagged = [t for t in self.res.good if review_points(t, self.res.limits)]
+        self.assertTrue(flagged)
+        en = self._render(analysis_report, self.res, "en")
+        es = self._render(analysis_report, self.res, "es")
+        self.assertIn("6. Points to listen to before repairing", en)
+        self.assertIn("6. Puntos a escuchar antes de reparar", es)
+        t = flagged[0]
+        from premaster.texts import ftime
+        self.assertIn(ftime(review_points(t, self.res.limits)[0][0], "en"), en)
+
     def test_compare_languages(self):
         en = self._render(compare_report, self.cr, "en")
         self.assertIn("Main conclusion", en)

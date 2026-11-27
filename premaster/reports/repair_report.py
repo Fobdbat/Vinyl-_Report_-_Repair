@@ -87,6 +87,8 @@ def layout(rr, c, lang="es"):
         ])
     d.table(cols, rows, separators=seps)
     d.legend([("red", T("lg_still")), ("yellow", T("lg_yel")), ("green", T("lg_ready"))])
+    if any(t.m_after is not None and t.m_after["sibilance_db"] <= -200 for t in rr.tracks):
+        d.note(T("nosib_note"))
     d.gap(8)
 
     # 3. Detall

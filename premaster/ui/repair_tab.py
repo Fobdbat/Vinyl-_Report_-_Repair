@@ -4,10 +4,11 @@ import os
 import tkinter as tk
 from tkinter import ttk, filedialog
 
-from ..analysis import suggested_actions, track_heading, RANK, f1
+from ..analysis import suggested_actions, track_heading, sib_points, RANK, f1
 from ..repair import default_out_dir
 from . import theme as th
 from .common import ProgressBar
+from .points_dialog import PointsDialog
 from .scrollframe import ScrollFrame
 
 TP_VALUES = tuple(("%.1f" % (-v / 2.0)).replace(".", ",") for v in range(2, 13))       # -1,0 .. -6,0
@@ -28,6 +29,8 @@ class RepairTab(tk.Frame):
         tk.Frame.__init__(self, master, bg=th.BG)
         self.app = app
         self.vars = {}
+        self.skips = {}        # track_id -> instants de «s» desmarcats (no es corregeixen)
+        self.pt_buttons = {}
 
         sets = tk.Frame(self, bg=th.PANEL, highlightthickness=1, highlightbackground=th.BORDER)
         sets.pack(fill="x", padx=10, pady=(10, 6))
@@ -96,6 +99,7 @@ class RepairTab(tk.Frame):
             if w is not self.empty:
                 w.destroy()
         self.vars = {}
+        self.pt_buttons = {}
         res = self.app.analysis
         if res is None or not res.good:
             self.empty.pack(fill="x")
@@ -104,7 +108,7 @@ class RepairTab(tk.Frame):
         if not self.var_out.get():
             self.var_out.set(default_out_dir(res))
         inner = self.table.inner
-        hdrs = ("Tema", "Diagnòstic", "Declip", "Mono en graves", "De-esser")
+        hdrs = ("Tema", "Diagnòstic", "Declip", "Mono en graves", "De-esser", "Punts «s»")
         for c, h in enumerate(hdrs):
             tk.Label(inner, text=h, bg=th.NAVY, fg=th.WHITE, font=th.FONTS["bold"], padx=8, pady=5,
                      anchor="w" if c < 2 else "center").grid(row=0, column=c, sticky="nsew")
@@ -131,12 +135,56 @@ class RepairTab(tk.Frame):
                 ttk.Checkbutton(cell, variable=v, state=state).pack(anchor="center", pady=2)
                 vs[key] = v
             self.vars[t.id] = vs
+            cell = tk.Frame(inner, bg=bg)
+            cell.grid(row=i, column=5, sticky="nsew")
+            b = ttk.Button(cell, width=16, command=lambda tt=t: self.open_points(tt))
+            b.pack(anchor="center", pady=1, padx=4)
+            self.pt_buttons[t.id] = b
+            self._label_points(t)
+
+    def _target(self):
+        return self.settings_values()["deess_target"]
+
+    def _label_points(self, t):
+        b = self.pt_buttons.get(t.id)
+        if b is None:
+            return
+        pts = sib_points(t, self._target())
+        off = len([p for p in pts if any(abs(p[0] - s) < 0.05 for s in self.skips.get(t.id, ()))])
+        if not pts:
+            b.configure(text="—", state="disabled")
+        elif off:
+            b.configure(text="%d (%d sense tocar)…" % (len(pts), off), state="normal")
+        else:
+            b.configure(text="%d punt%s…" % (len(pts), "" if len(pts) == 1 else "s"), state="normal")
+
+    def open_points(self, t):
+        pts = sib_points(t, self._target())
+        if not pts:
+            return
+
+        def done(skipped):
+            self.skips[t.id] = set(skipped)
+            self._label_points(t)
+        res = self.app.analysis
+        return PointsDialog(self.app, t, pts, self.skips.get(t.id, set()), self._target(), res.limits["sib_red"],
+                            done)
 
     def reset_plan(self):
+        self.skips = {}
         self.refresh()
 
+    def new_analysis(self):
+        """Una anàlisi nova invalida els punts desmarcats."""
+        self.skips = {}
+
     def plan(self):
-        return {tid: {k: bool(v.get()) for k, v in vs.items()} for tid, vs in self.vars.items()}
+        out = {}
+        for tid, vs in self.vars.items():
+            p = {k: bool(v.get()) for k, v in vs.items()}
+            p["deess_skip"] = sorted(self.skips.get(tid, ()))
+            out[tid] = p
+        return out
 
     def settings_values(self):
         L = self.app.cfg["limits"]

@@ -224,6 +224,7 @@ class App(object):
             tab.progress.hide("Anàlisi feta: %d temes." % len(res.tracks))
             self.analysis = res
             self.repair = None
+            self.repair_tab.new_analysis()
             self.analysis_tab.refresh()
             self.repair_tab.refresh()
             self.result_tab.refresh()

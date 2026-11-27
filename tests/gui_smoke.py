@@ -83,7 +83,30 @@ def step3():
     a01 = [t for t in app.analysis.tracks if t.pos == "A01"][0]
     check(rt.vars[a01.id]["deess"].get(), "A01 té de-esser proposat")
     rt.vars[b02.id]["declip"].set(False)   # l'usuari desmarca el declip
-    root.after(300, lambda: (shot("pm_3_repair.png"), step4()))
+    n_pts = len([p for p in a01.m["sib_events"] if p[1] > rt._target()])
+    check(n_pts >= 3 and str(rt.pt_buttons[a01.id].cget("text")).startswith("%d punts" % n_pts),
+          "A01: botó de punts «s» (%s)" % rt.pt_buttons[a01.id].cget("text"))
+    root.after(300, lambda: (shot("pm_3_repair.png"), step3b()))
+
+
+def step3b():
+    rt = app.repair_tab
+    a01 = [t for t in app.analysis.tracks if t.pos == "A01"][0]
+    dlg = rt.open_points(a01)
+    root.update()
+    dlg.vars[0].set(False)                 # l'usuari deixa la primera «s» sense tocar
+    root.update()
+
+    def close():
+        shot("pm_3b_points.png")
+        first = dlg.points[0][0]
+        dlg.close()
+        root.update()
+        skip = rt.plan()[a01.id]["deess_skip"]
+        check(len(skip) == 1 and abs(skip[0] - first) < 0.01, "punt desmarcat al pla de reparació (%s)" % skip)
+        check("sense tocar" in str(rt.pt_buttons[a01.id].cget("text")), "el botó indica el punt sense tocar")
+        step4()
+    root.after(400, close)
 
 
 def step4():
@@ -97,6 +120,8 @@ def step5():
     b02 = [r for r in rr.tracks if r.t.pos == "B02"][0]
     check(b02.declip_fixed == 0 and b02.verdict == "no_apto", "sense declip, B02 queda No apte")
     check(abs(rr.album_tp_after - (-3.0)) < 0.2, "pic d'àlbum a -3 dBTP (%.2f)" % rr.album_tp_after)
+    a01 = [r for r in rr.tracks if r.t.pos == "A01"][0]
+    check(any(k == "n_deess_skip" for k, _ in a01.not_done), "A01: el de-esser respecta el punt desmarcat")
     check(app.notebook.index("current") == 3, "passa a Resultat")
     root.after(600, lambda: (shot("pm_4_result.png"), step6()))
 

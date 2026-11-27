@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 """Informe inicial d'idoneïtat de tall (castellà o anglès)."""
 from ..analysis import (executive_summary, global_diagnosis, delivery_notes, track_heading, track_advice,
-                        methodology)
-from ..texts import tr, f1, f2, f2s, fdur, fsib
-from .canvas import Doc, PdfCanvas, RED, GREEN, NAVY, MUTED, MARGIN, CONTENT_W
+                        methodology, review_points)
+from ..texts import tr, f1, f2, f2s, fdur, fsib, ftime
+from .canvas import Doc, PdfCanvas, RED, GREEN, NAVY, MUTED, TEXT, MARGIN, CONTENT_W
 
 
 def _cell(text, status="ok", bold=False):
@@ -76,6 +76,8 @@ def layout(res, c, lang="es"):
     d.legend([("red", T("lg_red")), ("yellow", T("lg_yel"))])
     d.note(T("ar_refs") % (F1(L["tp_red"]), F1(L["lufs_yellow"]), F1(L["crest_yellow"]), f2s(L["corr_yellow"], lang),
                            F1(L["sm_yellow"]), F1(L["sib_yellow"])))
+    if any(t.m["sibilance_db"] <= -200 for t in good):
+        d.note(T("nosib_note"))
     d.gap(10)
 
     # Gràfics
@@ -109,7 +111,26 @@ def layout(res, c, lang="es"):
     d.h1(T("ar_h5"))
     for head, txt in delivery_notes(res, lang):
         d.bullet(head, txt)
-    d.gap(8)
+    d.gap(4)
+
+    # 6. Punts a escoltar abans de reparar (només si n'hi ha)
+    pts = [(t, review_points(t, L)) for t in good]
+    pts = [(t, p) for t, p in pts if p]
+    if pts:
+        d.h1(T("ar_h6"))
+        d.para(T("ar_pts_intro") % (F1(L["deess_target"]), F1(L["sib_red"])), size=9)
+        for t, p in pts:
+            d.need(28)
+            cnt = T("pt1") if len(p) == 1 else T("ptn") % len(p)
+            d.runs([("%s · %s" % (t.pos, t.title), True, NAVY), (u"— " + cnt, False, MUTED)], size=9.5)
+            runs = []
+            for k, (tt, db) in enumerate(p):
+                strong = db > L["sib_red"]
+                txt = u"%s\u00a0(%s)" % (ftime(tt, lang), fsib(db, lang))
+                runs.append((txt + (u" ·" if k < len(p) - 1 else ""), strong, RED if strong else TEXT))
+            d.runs(runs, size=8.8, indent=10, lead=12)
+            d.gap(4)
+    d.gap(4)
     d.note(methodology(lang) + T("ar_end"))
     return d.finish()
 

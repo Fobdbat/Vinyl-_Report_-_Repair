@@ -23,7 +23,7 @@ def fsib(v, lang="es", unit="", none="—"):
     """Sibilància: '—' (o 'none') quan no s'ha detectat cap «s»."""
     if v is None or v <= dsp.FLOOR_DB + 1:
         return none
-    return f1(v, lang, unit)
+    return _dec(lang, "%+.1f" % v) + unit if round(v, 1) > 0 else f1(abs(v) if round(v, 1) == 0 else v, lang, unit)
 
 
 def f2(v, lang="es"):
@@ -41,6 +41,12 @@ def f2s(v, lang="es"):
 def fdur(sec):
     s = int(round(sec))
     return "%d:%02d" % (s // 60, s % 60)
+
+
+def ftime(sec, lang="es"):
+    """Instant amb dècimes, per anar-lo a escoltar: 1:43,5 / 1:43.5."""
+    d = int(round(sec * 10))
+    return _dec(lang, "%d:%02d.%d" % (d // 600, (d // 10) % 60, d % 10))
 
 
 def join(lang, items):
@@ -74,6 +80,8 @@ def fmt_item(lang, item):
                 out.append(f2(x, lang))
             elif kind == "f2s":
                 out.append(f2s(x, lang))
+            elif kind == "times":
+                out.append(", ".join(ftime(v, lang) for v in x))
             elif kind == "sib":
                 out.append(fsib(x, lang, " dB", tr(lang, "no_sib")))
             elif kind == "t":
@@ -182,7 +190,8 @@ T = {
                        "de fase y energía Side/Mid por debajo de 150 Hz (Butterworth 4.º orden), sibilancia (se "
                        "detectan las «s»: ráfagas sin tono de menos de 400 ms con más energía a 5-9 kHz que en el "
                        "cuerpo del sonido de 0,5-4 kHz en el mismo instante; se descartan trompeta, platos y otros "
-                       "sonidos con tono o sostenidos; valor de la «s» más fuerte respecto a la mezcla de ±1 s).",
+                       "sonidos con tono o sostenidos; valor de la «s» más fuerte respecto a la mezcla de ±1 s, sin bajar de 10 dB por debajo de las partes "
+                       "fuertes del tema).",
         # informe d'anàlisi
         "ar_title": "Informe técnico de premasterizado para vinilo",
         "ar_sub": "Análisis de idoneidad de corte · %d temas · Fuente: %s",
@@ -190,6 +199,11 @@ T = {
         "ar_footer": "Informe premasterizado vinilo — análisis de idoneidad de corte",
         "ar_h1": "1. Resumen ejecutivo", "ar_h2": "2. Parámetros por canción", "ar_h3": "3. Diagnóstico global",
         "ar_h4": "4. Qué ajustar en cada canción", "ar_h5": "5. Cómo entregar los WAV para el corte",
+        "ar_h6": "6. Puntos a escuchar antes de reparar",
+        "ar_pts_intro": "Cada «s» que trataría el de-esser (por encima de %s dB), por canción y en orden. Conviene "
+                        "escucharlas antes de reparar; las que no deban corregirse se pueden excluir de la reparación. "
+                        "En rojo, las que superan %s dB.",
+        "pt1": "1 punto", "ptn": "%d puntos",
         "col_track": "Tema", "col_clip": "Clipping (muestras)", "unreadable": "ilegible", "end_side": " (final cara %s)",
         "lg_red": "problema a corregir", "lg_yel": "a vigilar",
         "ar_refs": "Referencias vinilo: true peak <= %s dBTP (ideal -3/-6) · LUFS <= %s · crest >= %s dB · corr. "
@@ -240,7 +254,10 @@ T = {
         "act_none": "sin cambios",
         "d_declip": "declip (%d muestras reconstruidas)", "d_mono": "mono en graves < %d Hz",
         "d_mono_full": "mono en graves < %d Hz (corr. %s -> %s; S/M %s -> %s dB)",
-        "d_deess": "de-esser %s (sibilancia %s -> %s)", "no_sib": "sin «s» destacadas", "k_strong": "marcado", "k_gentle": "suave",
+        "d_deess": "de-esser %s (sibilancia %s -> %s)", "no_sib": "sin «s» destacadas",
+        "nosib_note": "«—» en sibilancia: no se ha detectado ninguna «s».",
+        "n_deess_skip": "%d «s» sin tocar a petición del usuario (%s)",
+        "r_sib_kept": "sibilancia mantenida a petición del usuario (%s dB)", "k_strong": "marcado", "k_gentle": "suave",
         "d_headroom": "headroom (%s dB)",
         "n_declip_long": "declip: %d tramos demasiado largos no se han reconstruido",
         "n_clip_off": "clipping de origen sin tratar (declip desactivado)",
@@ -377,13 +394,18 @@ T = {
                        "Side/Mid energy below 150 Hz (4th-order Butterworth), sibilance ('s' events: unpitched bursts "
                        "under 400 ms with more 5-9 kHz energy than the 0.5-4 kHz body at the same instant; trumpet, "
                        "cymbals and other pitched or sustained sounds are excluded; value of the loudest 's' relative "
-                       "to the mix within ±1 s).",
+                       "to the mix within ±1 s, never less than 10 dB below the loud parts of the track).",
         "ar_title": "Vinyl Premastering Technical Report",
         "ar_sub": "Cutting suitability analysis · %d tracks · Source: %s",
         "ar_sub2": "Date: %s  ·  Source format: %s  ·  %s", "side_n": "Side %s: %d tracks",
         "ar_footer": "Vinyl premaster report — cutting suitability analysis",
         "ar_h1": "1. Executive summary", "ar_h2": "2. Per-track parameters", "ar_h3": "3. Overall diagnosis",
         "ar_h4": "4. What to adjust on each track", "ar_h5": "5. How to deliver the WAVs for cutting",
+        "ar_h6": "6. Points to listen to before repairing",
+        "ar_pts_intro": "Each 's' the de-esser would treat (above %s dB), per track and in order. Listen to them "
+                        "before repairing; any that should not be corrected can be excluded from the repair. In red, "
+                        "those above %s dB.",
+        "pt1": "1 point", "ptn": "%d points",
         "col_track": "Track", "col_clip": "Clipping (samples)", "unreadable": "unreadable", "end_side": " (end of side %s)",
         "lg_red": "problem to fix", "lg_yel": "to watch",
         "ar_refs": "Vinyl references: true peak <= %s dBTP (ideal -3/-6) · LUFS <= %s · crest >= %s dB · corr. "
@@ -432,7 +454,10 @@ T = {
         "act_none": "no changes",
         "d_declip": "declip (%d samples reconstructed)", "d_mono": "mono bass < %d Hz",
         "d_mono_full": "mono bass < %d Hz (corr. %s -> %s; S/M %s -> %s dB)",
-        "d_deess": "%s de-essing (sibilance %s -> %s)", "no_sib": "no prominent 's'", "k_strong": "strong", "k_gentle": "gentle",
+        "d_deess": "%s de-essing (sibilance %s -> %s)", "no_sib": "no prominent 's'",
+        "nosib_note": "'—' under sibilance: no 's' detected.",
+        "n_deess_skip": "%d 's' left untouched on request (%s)",
+        "r_sib_kept": "sibilance kept on request (%s dB)", "k_strong": "strong", "k_gentle": "gentle",
         "d_headroom": "headroom (%s dB)",
         "n_declip_long": "declip: %d runs too long were not reconstructed",
         "n_clip_off": "source clipping left untreated (declip disabled)",
